@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from src.agent_smith.models.step_metrics import StepMetrics
+from agent_smith.models.step_metrics import StepMetrics
 
 
 class SolutionOutput(BaseModel):

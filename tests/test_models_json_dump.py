@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 import pytest
 from pydantic import ValidationError
 
-from src.agent_smith.models import (
+from agent_smith.models import (
     MBPPTaskInput,
     SandboxConfig,
     SolutionOutput,
@@ -36,9 +36,7 @@ class TestMoulinetteJsonLoading:
                     "Write a function to find the similar elements "
                     "from the given two tuple lists."
                 ),
-                "function_definition": (
-                    "def similar_elements(test_tup1, test_tup2):"
-                ),
+                "function_definition": ("def similar_elements(test_tup1, test_tup2):"),
                 "test_imports": [],
                 "test_list": [
                     (
@@ -81,9 +79,7 @@ class TestMoulinetteJsonLoading:
                 "task_id": raw["task_id"],
                 "task_definition": raw["task_definition"],
                 "function_definition": raw["function_definition"],
-                "test_imports": (
-                    test_imports[1:] if len(test_imports) > 1 else []
-                ),
+                "test_imports": (test_imports[1:] if len(test_imports) > 1 else []),
                 "test_list": test_list[1:] if len(test_list) > 1 else [],
             }
             json_str = json.dumps(dumped_payload, indent=2)
@@ -107,16 +103,13 @@ class TestMoulinetteJsonLoading:
                     "pytest sympy/core/tests/test_symbol.py"
                 ),
                 "hints_text": (
-                    "Check how symbols iterates over names "
-                    "when creating instances."
+                    "Check how symbols iterates over names " "when creating instances."
                 ),
                 "repo": "sympy/sympy",
             },
             indent=2,
         )
-        task = SWEBenchTaskInput.model_validate_json(
-            moulinette_swebench_dump_json
-        )
+        task = SWEBenchTaskInput.model_validate_json(moulinette_swebench_dump_json)
         assert task.instance_id == "sympy__sympy-23534"
         assert task.docker_image == img
         assert task.repo == "sympy/sympy"
@@ -188,9 +181,7 @@ class TestSolutionOutputFullSerialization:
 
     def test_solution_output_serializes_all_fields(self) -> None:
         """Ensure model_dump() and model_dump_json() include every field."""
-        code_str = (
-            "def similar_elements(a, b):\n" "    return tuple(set(a) & set(b))"
-        )
+        code_str = "def similar_elements(a, b):\n" "    return tuple(set(a) & set(b))"
         step = StepMetrics(
             step=1,
             input_tokens=250,
@@ -238,10 +229,7 @@ class TestSolutionOutputFullSerialization:
         assert parsed_json["total_input_tokens"] == 250
         assert parsed_json["total_output_tokens"] == 90
         assert parsed_json["total_time_seconds"] == 0.85
-        assert (
-            parsed_json["system_prompt"]
-            == "You are a Python coding assistant."
-        )
+        assert parsed_json["system_prompt"] == "You are a Python coding assistant."
         assert parsed_json["error"] is None
         datetime.fromisoformat(parsed_json["timestamp"])
         datetime.fromisoformat(parsed_json["steps"][0]["timestamp"])
@@ -276,9 +264,7 @@ class TestSolutionOutputFullSerialization:
             output_tokens=120,
             request_time_ms=512.3,
         )
-        patch_str = (
-            "diff --git a/sympy/core/symbol.py b/sympy/core/symbol.py\n"
-        )
+        patch_str = "diff --git a/sympy/core/symbol.py b/sympy/core/symbol.py\n"
         solution = SolutionOutput(
             task_id="sympy__sympy-23534",
             benchmark="swebench",
@@ -295,9 +281,7 @@ class TestSolutionOutputFullSerialization:
         )
 
         solution_file = tmp_path / "solution.json"
-        solution_file.write_text(
-            solution.model_dump_json(indent=2), encoding="utf-8"
-        )
+        solution_file.write_text(solution.model_dump_json(indent=2), encoding="utf-8")
 
         loaded_dict = json.loads(solution_file.read_text(encoding="utf-8"))
         assert set(loaded_dict.keys()) == self.EXPECTED_SOLUTION_FIELDS

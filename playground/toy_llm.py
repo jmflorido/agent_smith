@@ -1,9 +1,11 @@
-# import requests
-# import json
 import os
+from pydantic import BaseModel, Field
+from typing import Any
 from dotenv import load_dotenv
-from dataclasses import dataclass, field
+from pathlib import Path
 from openai import OpenAI, APIStatusError, RateLimitError
+from utils.constants import MODELS_PATH
+
 from icecream import ic
 ic.configureOutput(includeContext=True, contextAbsPath=False)
 
@@ -30,69 +32,22 @@ ic.configureOutput(includeContext=True, contextAbsPath=False)
     
 """
 
-load_dotenv()
+# load_dotenv()
 
-@dataclass(frozen=True)
-class LLMProvider:
+class LLMProvider(BaseModel):
     sdk: str
     provider: str
     base_url: str
-    api_key: str
+    api_key_env: str
     model: str
-    extra_body: dict = field(default_factory=dict)
+    extra_body: dict[str, Any]
 
-PROVIDERS = [
-    LLMProvider(
-        sdk="openai",
-        provider="openrouter",
-        base_url="https://openrouter.ai/api/v1",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        model="nvidia/nemotron-3-ultra-550b-a55b:free",
-        extra_body={"reasoning": {"enabled": False}}
-        ),
-    LLMProvider(
-        sdk="openai",
-        provider="google",
-        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        api_key=os.getenv("GEMINI_API_KEY"),
-        model="gemini-4-hydrogen",
-        extra_body={"reasoning_effort": "low"}
-        ),
-    LLMProvider(
-        sdk="openai",
-        provider="google",
-        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        api_key=os.getenv("GEMINI_API_KEY"),
-        model="gemini-3.5-flash-lite",
-        extra_body={"reasoning_effort": "low"}
-        ),
-    LLMProvider(
-        sdk="openai",
-        provider="groq",
-        base_url="https://api.groq.com/openai/v1",
-        api_key=os.getenv("GROQ_API_KEY"),
-        model="openai/gpt-oss-120b",
-        extra_body={"reasoning_effort": "low"}
-        ),
-        # LLMProvider(
-        #     sdk="openai",
-        #     provider="openrouter",
-        #     base_url="https://openrouter.ai/api/v1",
-        #     api_key=os.getenv("OPENROUTER_API_KEY"),
-        #     model="google/gemma-4-26b-a4b-it:free",
-        #     extra_body={"reasoning": {"enabled": False}}
-        # ),
+class Config(BaseModel):
+    providers: list[LLMProvider]
 
-        # LLMProvider(
-        #     sdk="openai",
-        #     provider="openrouter",
-        #     base_url="https://openrouter.ai/api/v1",
-        #     api_key=os.getenv("OPENROUTER_API_KEY"),
-        #     model="nvidia/nemotron-3.5-super-vl:free",
-        #     extra_body={"reasoning": {"enabled": False}}
-        # ),
-]
-
+PROVIDERS =  Config.model_validate_json(Path(MODELS_PATH).read_text()).providers
+ic(Path("configs/models.json").read_text())
+ic(PROVIDERS)
 
 # def get_answer(input_msg: str) -> None:
 #     response = requests.post(
@@ -115,12 +70,13 @@ PROVIDERS = [
 
 def get_answer(input_msg: str) -> None:
     for llm in PROVIDERS:
-        if not llm.api_key:
+        api_key = os.getenv(llm.api_key_env)
+        if not api_key:
             continue
         try:
             print(f"Using model: {llm.model} from {llm.provider} provider.")
             client = OpenAI(
-                api_key=llm.api_key,
+                api_key=api_key,
                 base_url=llm.base_url,
                 timeout=30,
             )
@@ -154,6 +110,7 @@ def get_answer(input_msg: str) -> None:
 response = get_answer(input_msg="What is a RAG?")
 # ic(response)
 ic(response.choices[0].message.content)
+# print("\n\n")
 # print("===" * 30)
 # print("\n\n")
 # get_openrouter_spent()

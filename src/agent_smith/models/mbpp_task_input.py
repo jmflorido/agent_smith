@@ -12,9 +12,7 @@ class MBPPTaskInput(BaseModel):
     task_id: int = Field(..., description="MBPP task identifier (integer)")
     task_definition: str = Field(
         ...,
-        description=(
-            "Natural language description of the function to implement"
-        ),
+        description=("Natural language description of the function to implement"),
     )
     function_definition: str = Field(
         ..., description="Function signature (e.g., 'def solve(nums):')"

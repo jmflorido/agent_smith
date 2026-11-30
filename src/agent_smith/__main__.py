@@ -1,6 +1,6 @@
 import sys
 
-from src.utils.colors import Colors
+from utils.colors import Colors
 
 
 def main() -> None:
