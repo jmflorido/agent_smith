@@ -1,0 +1,24 @@
+import sys
+
+from src.utils.colors import Colors
+
+
+def main() -> None:
+    """Entry point for MBPP evaluation (`python -m agent_mbpp`)."""
+    try:
+        print("Agent Smith MBPP entry point")
+    except KeyboardInterrupt:
+        print(f"\n{Colors.MAGENTA.value}Agent Smith exiting...{Colors.RESET.value}")
+        sys.exit(0)
+    except SystemExit as e:
+        sys.exit(e.code)
+    except Exception as e:
+        print(
+            f"\n{Colors.MAGENTA.value}Error: {e}{Colors.RESET.value}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

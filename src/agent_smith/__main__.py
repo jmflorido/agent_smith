@@ -4,8 +4,9 @@ from src.utils.colors import Colors
 
 
 def main() -> None:
+    """Entry point for Agent Smith evaluation (`python -m agent_smith`)."""
     try:
-        print("this is the main")
+        print("Agent Smith entry point")
     except KeyboardInterrupt:
         print(f"\n{Colors.MAGENTA.value}Agent Smith exiting...{Colors.RESET.value}")
         sys.exit(0)
