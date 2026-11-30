@@ -134,4 +134,4 @@ test:
 	@uv run pytest tests/ -v
 	@echo "$(GREEN)Tests completed!!$(DEF_COLOR)"
 
-.PHONY: all run clean lint lint-strict pre-commit-install sync
+.PHONY: all install run flake8 mypy lint lint-strict typecheck format clean pre-commit-install sync test
