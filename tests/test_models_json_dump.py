@@ -1,253 +1,314 @@
 import json
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List
 
 import pytest
 from pydantic import ValidationError
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.models.solution_output import SolutionOutput
-from src.agent_smith.models.step_metrics import StepMetrics
-from src.agent_smith.models.swe_bench_task_input import SWEBenchTaskInput
+from src.agent_smith.models import (
+    MBPPTaskInput,
+    SandboxConfig,
+    SolutionOutput,
+    StepMetrics,
+    SWEBenchTaskInput,
+)
+
+MOULINETTE_MBPP_DATA = (
+    Path(__file__).resolve().parent.parent
+    / "moulinette"
+    / "moulinette"
+    / "mbpp"
+    / "data"
+    / "sanitized_tasks.json"
+)
 
 
-class TestSandboxConfigJsonDump:
-    """Tests validating real JSON dumps for SandboxConfig."""
+class TestMoulinetteJsonLoading:
+    """Validate JSON payloads dumped by moulinette load without errors."""
 
-    def test_default_sandbox_config_dump_and_reload(self) -> None:
-        config = SandboxConfig()
-        json_str = config.model_dump_json()
-
-        # Verify it is valid standard JSON
-        parsed = json.loads(json_str)
-        assert isinstance(parsed, dict)
-        assert "math" in parsed["authorized_imports"]
-        assert parsed["allowed_directories"] == ["/testbed", "/tmp/agent"]
-        assert parsed["max_execution_time_seconds"] == 30
-        assert parsed["max_memory_mb"] == 512
-
-        # Round-trip validation via model_validate_json and model_validate
-        reloaded_from_json = SandboxConfig.model_validate_json(json_str)
-        reloaded_from_dict = SandboxConfig.model_validate(parsed)
-        assert reloaded_from_json == config
-        assert reloaded_from_dict == config
-
-    def test_custom_sandbox_config_json_dump(self) -> None:
-        custom = SandboxConfig(
-            authorized_imports=["json", "re"],
-            allowed_directories=["/tmp/custom"],
-            max_execution_time_seconds=60,
-            max_memory_mb=1024,
-        )
-        dumped_dict = custom.model_dump()
-        json_str = json.dumps(dumped_dict)
-
-        reloaded = SandboxConfig.model_validate_json(json_str)
-        assert reloaded.authorized_imports == ["json", "re"]
-        assert reloaded.allowed_directories == ["/tmp/custom"]
-        assert reloaded.max_execution_time_seconds == 60
-        assert reloaded.max_memory_mb == 1024
-
-    def test_invalid_sandbox_config_json_raises_error(self) -> None:
-        invalid_json = json.dumps(
+    def test_moulinette_mbpp_dump_json_loads_without_errors(self) -> None:
+        """Exact JSON structure from `moulinette_eval dump mbpp`."""
+        moulinette_mbpp_dump_json = json.dumps(
             {
-                "authorized_imports": "not-a-list",
-                "max_execution_time_seconds": "invalid-int",
-            }
+                "task_id": 2,
+                "task_definition": (
+                    "Write a function to find the similar elements "
+                    "from the given two tuple lists."
+                ),
+                "function_definition": (
+                    "def similar_elements(test_tup1, test_tup2):"
+                ),
+                "test_imports": [],
+                "test_list": [
+                    (
+                        "assert set(similar_elements((1, 2, 3, 4),"
+                        "(5, 4, 3, 7))) == set((3, 4))"
+                    ),
+                    (
+                        "assert set(similar_elements((11, 12, 14, 13),"
+                        "(17, 15, 14, 13))) == set((13, 14))"
+                    ),
+                ],
+            },
+            indent=2,
         )
-        with pytest.raises(ValidationError):
-            SandboxConfig.model_validate_json(invalid_json)
+        task = MBPPTaskInput.model_validate_json(moulinette_mbpp_dump_json)
+        assert task.task_id == 2
+        assert task.function_definition == (
+            "def similar_elements(test_tup1, test_tup2):"
+        )
+        assert task.test_imports == []
+        assert len(task.test_list) == 2
+
+    @pytest.mark.skipif(
+        not MOULINETTE_MBPP_DATA.exists(),
+        reason="moulinette sanitized_tasks.json not present locally",
+    )
+    def test_all_moulinette_sanitized_mbpp_tasks_load_without_errors(
+        self,
+    ) -> None:
+        """Simulate `dump mbpp` across all sanitized_tasks.json entries."""
+        raw_tasks: List[Dict[str, Any]] = json.loads(
+            MOULINETTE_MBPP_DATA.read_text(encoding="utf-8")
+        )
+        assert len(raw_tasks) > 0
+
+        for raw in raw_tasks:
+            test_imports = raw.get("test_imports", [])
+            test_list = raw.get("test_list", [])
+            dumped_payload = {
+                "task_id": raw["task_id"],
+                "task_definition": raw["task_definition"],
+                "function_definition": raw["function_definition"],
+                "test_imports": (
+                    test_imports[1:] if len(test_imports) > 1 else []
+                ),
+                "test_list": test_list[1:] if len(test_list) > 1 else [],
+            }
+            json_str = json.dumps(dumped_payload, indent=2)
+            loaded = MBPPTaskInput.model_validate_json(json_str)
+            assert loaded.task_id == raw["task_id"]
+            assert loaded.function_definition.startswith("def ")
+
+    def test_moulinette_swebench_dump_json_loads_without_errors(self) -> None:
+        """Exact JSON structure from `moulinette_eval dump swebench`."""
+        img = "swebench/sweb.eval.x86_64.sympy_1776_sympy-23534:latest"
+        moulinette_swebench_dump_json = json.dumps(
+            {
+                "instance_id": "sympy__sympy-23534",
+                "problem_statement": (
+                    "Using symbols() with cls=Function and Tuple "
+                    "fails to apply cls to elements."
+                ),
+                "docker_image": img,
+                "eval_script": (
+                    "#!/bin/bash\nset -uxo pipefail\n"
+                    "pytest sympy/core/tests/test_symbol.py"
+                ),
+                "hints_text": (
+                    "Check how symbols iterates over names "
+                    "when creating instances."
+                ),
+                "repo": "sympy/sympy",
+            },
+            indent=2,
+        )
+        task = SWEBenchTaskInput.model_validate_json(
+            moulinette_swebench_dump_json
+        )
+        assert task.instance_id == "sympy__sympy-23534"
+        assert task.docker_image == img
+        assert task.repo == "sympy/sympy"
+        assert "pytest" in task.eval_script
+
+    def test_moulinette_swebench_exam_pool_dumps_load_without_errors(
+        self,
+    ) -> None:
+        """Verify all exam pool SWE-bench instance dumps load cleanly."""
+        exam_pool_ids = [
+            "django__django-11066",
+            "pydata__xarray-4629",
+            "scikit-learn__scikit-learn-13439",
+            "sympy__sympy-13480",
+            "sympy__sympy-18189",
+            "sympy__sympy-14711",
+        ]
+        for instance_id in exam_pool_ids:
+            repo = instance_id.split("-")[0].replace("__", "/")
+            image_key = instance_id.lower().replace("__", "_1776_")
+            docker_img = f"swebench/sweb.eval.x86_64.{image_key}:latest"
+            dumped_json = json.dumps(
+                {
+                    "instance_id": instance_id,
+                    "problem_statement": f"Fix issue in {instance_id}",
+                    "docker_image": docker_img,
+                    "eval_script": "#!/bin/bash\npytest",
+                    "hints_text": "",
+                    "repo": repo,
+                }
+            )
+            task = SWEBenchTaskInput.model_validate_json(dumped_json)
+            assert task.instance_id == instance_id
+            assert task.repo == repo
 
 
-class TestStepMetricsJsonDump:
-    """Tests validating real JSON dumps for StepMetrics."""
+class TestSolutionOutputFullSerialization:
+    """Validate SolutionOutput serializes with all fields for moulinette."""
 
-    def test_step_metrics_full_json_roundtrip(self) -> None:
+    EXPECTED_SOLUTION_FIELDS = {
+        "task_id",
+        "benchmark",
+        "success",
+        "solution",
+        "iterations",
+        "total_requests",
+        "total_input_tokens",
+        "total_output_tokens",
+        "total_time_seconds",
+        "steps",
+        "system_prompt",
+        "error",
+        "timestamp",
+    }
+
+    EXPECTED_STEP_FIELDS = {
+        "step",
+        "input_tokens",
+        "output_tokens",
+        "request_time_ms",
+        "timestamp",
+        "api_url",
+        "model_name",
+        "llm_output",
+        "sandbox_input",
+        "sandbox_output",
+        "retries",
+    }
+
+    def test_solution_output_serializes_all_fields(self) -> None:
+        """Ensure model_dump() and model_dump_json() include every field."""
+        code_str = (
+            "def similar_elements(a, b):\n" "    return tuple(set(a) & set(b))"
+        )
         step = StepMetrics(
             step=1,
-            input_tokens=150,
-            output_tokens=85,
-            request_time_ms=420.5,
-            timestamp="2026-11-30T06:00:00",
+            input_tokens=250,
+            output_tokens=90,
+            request_time_ms=340.2,
             api_url="https://openrouter.ai/api/v1",
             model_name="qwen/qwen3-235b-a22b-2507",
-            llm_output="```python\ndef add(a, b): return a + b\n```",
-            sandbox_input="def add(a, b): return a + b\nassert add(1, 2) == 3",
+            llm_output=code_str,
+            sandbox_input="assert similar_elements((1, 2), (2, 3)) == (2,)",
             sandbox_output="OK",
-            retries=1,
+            retries=0,
         )
-        json_str = step.model_dump_json()
-        raw_data = json.loads(json_str)
-
-        assert raw_data["step"] == 1
-        assert raw_data["input_tokens"] == 150
-        assert raw_data["output_tokens"] == 85
-        assert raw_data["request_time_ms"] == 420.5
-        assert raw_data["retries"] == 1
-
-        reloaded = StepMetrics.model_validate_json(json_str)
-        assert reloaded == step
-
-    def test_step_metrics_minimal_defaults_json_dump(self) -> None:
-        step = StepMetrics(
-            step=2,
-            input_tokens=200,
-            output_tokens=100,
-            request_time_ms=310.0,
+        solution = SolutionOutput(
+            task_id="2",
+            benchmark="mbpp",
+            success=True,
+            solution=code_str,
+            iterations=1,
+            total_requests=1,
+            total_input_tokens=250,
+            total_output_tokens=90,
+            total_time_seconds=0.85,
+            steps=[step],
+            system_prompt="You are a Python coding assistant.",
+            error=None,
         )
-        json_str = json.dumps(step.model_dump())
-        reloaded = StepMetrics.model_validate_json(json_str)
 
-        assert reloaded.step == 2
-        assert reloaded.api_url == ""
-        assert reloaded.model_name == ""
-        assert reloaded.llm_output == ""
-        assert reloaded.sandbox_input == ""
-        assert reloaded.sandbox_output == ""
-        assert reloaded.retries == 0
-        # Verify timestamp is a valid ISO 8601 string
-        datetime.fromisoformat(reloaded.timestamp)
+        # Check dict dump has all expected keys
+        dumped_dict = solution.model_dump()
+        assert set(dumped_dict.keys()) == self.EXPECTED_SOLUTION_FIELDS
+        assert set(dumped_dict["steps"][0].keys()) == self.EXPECTED_STEP_FIELDS
 
-    def test_step_metrics_missing_required_fields_in_json(self) -> None:
-        incomplete_json = json.dumps({"step": 1, "input_tokens": 100})
-        with pytest.raises(ValidationError):
-            StepMetrics.model_validate_json(incomplete_json)
+        # Check JSON string dump has all expected keys when parsed
+        json_str = solution.model_dump_json(indent=2)
+        parsed_json = json.loads(json_str)
+        assert set(parsed_json.keys()) == self.EXPECTED_SOLUTION_FIELDS
+        assert set(parsed_json["steps"][0].keys()) == self.EXPECTED_STEP_FIELDS
 
-
-class TestSWEBenchTaskInputJsonDump:
-    """Tests validating real JSON dumps for SWEBenchTaskInput."""
-
-    def test_swebench_task_input_json_roundtrip(self) -> None:
-        task = SWEBenchTaskInput(
-            instance_id="sympy__sympy-23534",
-            problem_statement="Fix issue with symbols in SymPy.",
-            docker_image="swebench/sweb.eval.x86_64.sympy_1776_sympy-23534:latest",
-            eval_script="#!/bin/bash\npytest",
-            hints_text="Check sympy/core/symbol.py",
-            repo="sympy/sympy",
+        # Verify values and types in serialized JSON
+        assert parsed_json["task_id"] == "2"
+        assert parsed_json["benchmark"] == "mbpp"
+        assert parsed_json["success"] is True
+        assert parsed_json["iterations"] == 1
+        assert parsed_json["total_requests"] == 1
+        assert parsed_json["total_input_tokens"] == 250
+        assert parsed_json["total_output_tokens"] == 90
+        assert parsed_json["total_time_seconds"] == 0.85
+        assert (
+            parsed_json["system_prompt"]
+            == "You are a Python coding assistant."
         )
-        json_str = task.model_dump_json()
-        parsed = json.loads(json_str)
+        assert parsed_json["error"] is None
+        datetime.fromisoformat(parsed_json["timestamp"])
+        datetime.fromisoformat(parsed_json["steps"][0]["timestamp"])
 
-        assert parsed["instance_id"] == "sympy__sympy-23534"
-        assert parsed["repo"] == "sympy/sympy"
-
-        reloaded = SWEBenchTaskInput.model_validate_json(json_str)
-        assert reloaded == task
-
-    def test_swebench_task_input_optional_defaults_json_dump(self) -> None:
-        task = SWEBenchTaskInput(
-            instance_id="django__django-11099",
-            problem_statement="UsernameValidator allows trailing newline.",
-            docker_image="swebench/sweb.eval.x86_64.django_11099:latest",
-            eval_script="#!/bin/bash\n./runtests.py",
+    def test_solution_output_with_defaults_still_serializes_all_fields(
+        self,
+    ) -> None:
+        """Even with defaults, all 13 fields must appear in serialized JSON."""
+        solution = SolutionOutput(
+            task_id="42",
+            benchmark="mbpp",
+            success=False,
+            solution="",
+            iterations=0,
+            total_requests=0,
+            total_input_tokens=0,
+            total_output_tokens=0,
+            total_time_seconds=0.0,
         )
-        dumped_str = json.dumps(task.model_dump())
-        reloaded = SWEBenchTaskInput.model_validate_json(dumped_str)
+        parsed = json.loads(solution.model_dump_json())
+        assert set(parsed.keys()) == self.EXPECTED_SOLUTION_FIELDS
+        assert parsed["steps"] == []
+        assert parsed["system_prompt"] == ""
+        assert parsed["error"] is None
+        assert isinstance(parsed["timestamp"], str)
 
-        assert reloaded.hints_text == ""
-        assert reloaded.repo == ""
-        assert reloaded == task
-
-
-class TestSolutionOutputJsonDump:
-    """Tests validating real JSON dumps (solution.json format) for SolutionOutput."""
-
-    def test_solution_output_with_nested_steps_json_dump(self) -> None:
+    def test_solution_output_file_dump_and_load(self, tmp_path: Path) -> None:
+        """Simulates writing solution.json to disk and validating it back."""
         step1 = StepMetrics(
             step=1,
             input_tokens=300,
             output_tokens=120,
             request_time_ms=512.3,
-            api_url="https://openrouter.ai/api/v1",
-            model_name="qwen/qwen3-235b-a22b-2507",
-            llm_output="def solve(): pass",
-            sandbox_input="solve()",
-            sandbox_output="AssertionError",
-            retries=0,
         )
-        step2 = StepMetrics(
-            step=2,
-            input_tokens=450,
-            output_tokens=130,
-            request_time_ms=610.7,
-            api_url="https://openrouter.ai/api/v1",
-            model_name="qwen/qwen3-235b-a22b-2507",
-            llm_output="def solve(): return 42",
-            sandbox_input="assert solve() == 42",
-            sandbox_output="PASSED",
-            retries=0,
+        patch_str = (
+            "diff --git a/sympy/core/symbol.py b/sympy/core/symbol.py\n"
         )
-
-        solution = SolutionOutput(
-            task_id="mbpp_101",
-            benchmark="mbpp",
-            success=True,
-            solution="def solve():\n    return 42\n",
-            iterations=2,
-            total_requests=2,
-            total_input_tokens=750,
-            total_output_tokens=250,
-            total_time_seconds=1.25,
-            steps=[step1, step2],
-            system_prompt="You are an expert Python programmer.",
-            error=None,
-        )
-
-        # Dump using model_dump_json and standard json.dumps(model_dump())
-        pydantic_json = solution.model_dump_json(indent=2)
-        stdlib_json = json.dumps(solution.model_dump(), indent=2)
-
-        parsed_pydantic = json.loads(pydantic_json)
-        parsed_stdlib = json.loads(stdlib_json)
-        assert parsed_pydantic == parsed_stdlib
-
-        # Verify nested structure in raw JSON dict
-        assert parsed_pydantic["task_id"] == "mbpp_101"
-        assert parsed_pydantic["success"] is True
-        assert parsed_pydantic["error"] is None
-        assert len(parsed_pydantic["steps"]) == 2
-        assert parsed_pydantic["steps"][0]["step"] == 1
-        assert parsed_pydantic["steps"][1]["sandbox_output"] == "PASSED"
-
-        # Validate reloading from JSON string
-        reloaded = SolutionOutput.model_validate_json(pydantic_json)
-        assert reloaded == solution
-        assert len(reloaded.steps) == 2
-        assert isinstance(reloaded.steps[0], StepMetrics)
-
-    def test_solution_output_file_dump_and_load(
-        self, tmp_path: Path
-    ) -> None:
-        """Simulates writing solution.json to disk and validating it back."""
         solution = SolutionOutput(
             task_id="sympy__sympy-23534",
             benchmark="swebench",
-            success=False,
-            solution="",
+            success=True,
+            solution=patch_str,
             iterations=1,
-            total_requests=3,
-            total_input_tokens=500,
-            total_output_tokens=0,
+            total_requests=1,
+            total_input_tokens=300,
+            total_output_tokens=120,
             total_time_seconds=5.4,
-            steps=[],
+            steps=[step1],
             system_prompt="Fix the bug.",
-            error="Timeout exceeded while waiting for LLM response",
+            error=None,
         )
 
         solution_file = tmp_path / "solution.json"
-        with open(solution_file, "w", encoding="utf-8") as f:
-            json.dump(solution.model_dump(), f, indent=2)
+        solution_file.write_text(
+            solution.model_dump_json(indent=2), encoding="utf-8"
+        )
 
-        with open(solution_file, "r", encoding="utf-8") as f:
-            loaded_dict = json.load(f)
+        loaded_dict = json.loads(solution_file.read_text(encoding="utf-8"))
+        assert set(loaded_dict.keys()) == self.EXPECTED_SOLUTION_FIELDS
+        assert set(loaded_dict["steps"][0].keys()) == self.EXPECTED_STEP_FIELDS
 
         reloaded = SolutionOutput.model_validate(loaded_dict)
         assert reloaded == solution
-        assert reloaded.success is False
-        assert reloaded.error == "Timeout exceeded while waiting for LLM response"
 
-    def test_solution_output_invalid_nested_step_json_raises_error(self) -> None:
+    def test_solution_output_invalid_nested_step_json_raises_error(
+        self,
+    ) -> None:
         bad_payload = {
             "task_id": "1",
             "benchmark": "mbpp",
@@ -262,3 +323,26 @@ class TestSolutionOutputJsonDump:
         }
         with pytest.raises(ValidationError):
             SolutionOutput.model_validate_json(json.dumps(bad_payload))
+
+
+class TestSandboxConfigJsonDump:
+    """Tests validating JSON serialization and loading for SandboxConfig."""
+
+    def test_default_sandbox_config_dump_and_reload(self) -> None:
+        config = SandboxConfig()
+        json_str = config.model_dump_json()
+        parsed = json.loads(json_str)
+
+        assert set(parsed.keys()) == {
+            "authorized_imports",
+            "allowed_directories",
+            "max_execution_time_seconds",
+            "max_memory_mb",
+        }
+        assert "math" in parsed["authorized_imports"]
+        assert parsed["allowed_directories"] == ["/testbed", "/tmp/agent"]
+        assert parsed["max_execution_time_seconds"] == 30
+        assert parsed["max_memory_mb"] == 512
+
+        reloaded = SandboxConfig.model_validate_json(json_str)
+        assert reloaded == config

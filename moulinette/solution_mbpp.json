@@ -1,0 +1,29 @@
+{
+  "task_id": "390",
+  "benchmark": "mbpp",
+  "success": true,
+  "solution": "def add_string(list_, string):\n    return [string.format(i) for i in list_]\n",
+  "iterations": 1,
+  "total_requests": 1,
+  "total_input_tokens": 210,
+  "total_output_tokens": 60,
+  "total_time_seconds": 0.9,
+  "steps": [
+    {
+      "step": 1,
+      "input_tokens": 210,
+      "output_tokens": 60,
+      "request_time_ms": 380.0,
+      "timestamp": "2026-11-30T07:47:00",
+      "api_url": "https://openrouter.ai/api/v1",
+      "model_name": "qwen/qwen3-235b-a22b-2507",
+      "llm_output": "```python\ndef add_string(list_, string):\n    return [string.format(i) for i in list_]\n```",
+      "sandbox_input": "def add_string(list_, string):\n    return [string.format(i) for i in list_]\nassert add_string(['a','b','c','d'], 'python{0}')==['pythona', 'pythonb', 'pythonc', 'pythond']\nassert add_string([5,6,7,8],'string{0}')==['string5', 'string6', 'string7', 'string8']\n",
+      "sandbox_output": "OK",
+      "retries": 0
+    }
+  ],
+  "system_prompt": "You are an expert Python programmer solving MBPP tasks.",
+  "error": null,
+  "timestamp": "2026-11-30T07:47:01"
+}
