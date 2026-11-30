@@ -224,3 +224,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# mypy
+.mypy_cache
+
+# Moulinette evaluation directories
+/cache/
+/evaluations/
