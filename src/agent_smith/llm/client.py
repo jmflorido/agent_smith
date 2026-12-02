@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 import os
 import sys
 import time
@@ -44,11 +45,11 @@ class LLM:
             OSError: If the providers file cannot be read.
             pydantic.ValidationError: If the providers file is not valid.
         """
-        self.providers = self.load_providers()
+        self.providers = self._load_providers()
         self.timeout = timeout
         self.max_retries = max_retries
 
-    def load_providers(self) -> list[LLMProvider]:
+    def _load_providers(self) -> list[LLMProvider]:
         """Load the LLM providers from the file at `MODELS_PATH`.
 
         Returns:
@@ -62,7 +63,7 @@ class LLM:
             Config.model_validate_json(Path(MODELS_PATH).read_text()).providers
         return providers
 
-    def create_client(
+    def _create_client(
         self,
         api_key: str,
         base_url: str,
@@ -83,6 +84,21 @@ class LLM:
             max_retries=self.max_retries,
         )
 
+    def _update_models(self) -> None:
+        """Save the current providers to the file at `MODELS_PATH`.
+
+        Persists runtime state such as `cooling_until` between runs. The
+        data is written to a temporary file that then replaces the
+        original, so an interrupted write leaves the original intact.
+
+        Raises:
+            OSError: If the file cannot be written or replaced.
+        """
+        data = Config(providers=self.providers).model_dump_json(indent=4)
+        tmp = Path(MODELS_PATH).with_suffix(".tmp")
+        tmp.write_text(data)
+        tmp.replace(MODELS_PATH)
+
     def generate(
         self,
         input_msg: str,
@@ -90,9 +106,12 @@ class LLM:
             stop: list[str] | None = None) -> LLMResponse:
         """Generate a response using the first provider that succeeds.
 
-        Providers without an API key in the environment are skipped. Those
-        that fail with an API status or connection error, or that return no
-        text or token usage, are discarded and the next one is tried.
+        Providers are tried in order. Those without an API key in the
+        environment, or still cooling down, are skipped. A provider that
+        hits a rate limit is put to cool down for one day, and the change
+        is saved to `MODELS_PATH`. Those that fail with any other API
+        error, or return no text or token usage, are discarded for this
+        call and the next one is tried.
 
         Args:
             input_msg (str): User message, sent after `SYSTEM_PROMPT`.
@@ -103,10 +122,13 @@ class LLM:
 
         Returns:
             LLMResponse: Generated text and request metrics. `retries`
-                counts failed providers, not the OpenAI client's retries.
+                counts failed providers, excluding rate limits and the
+                OpenAI client's own retries.
 
         Raises:
-            LLMError: If no provider returns a valid response.
+            LLError: If no providers are loaded, or if none of them
+                returns a valid response.
+            OSError: If the cooling state cannot be saved.
         """
         retries = 0
         if not self.providers:
@@ -115,7 +137,18 @@ class LLM:
         for llm in self.providers:
             api_key = os.getenv(llm.api_key_env)
             if not api_key:
+                logger.debug(
+                    f"{llm.model} has not API Key. "
+                    f"Trying next provider...")
                 continue
+            if llm.cooling_until is not None and \
+                    datetime.now() < llm.cooling_until:
+                logger.debug(
+                    f"{llm.model} is cooling down. "
+                    f"Trying next provider...")
+                continue
+            else:
+                llm.cooling_until = None
             try:
                 print(
                     f"\nUsing model: {llm.model} from {llm.provider} provider."
@@ -123,7 +156,7 @@ class LLM:
                 start_time = time.perf_counter()
 
                 # == Creating the LLM client ==
-                client = self.create_client(
+                client = self._create_client(
                     api_key=api_key,
                     base_url=llm.base_url,
                 )
@@ -146,7 +179,15 @@ class LLM:
                 ic(elapsed_ms)
 
             # == Posible exceptions ==
-            except (RateLimitError, APIStatusError) as e:
+            except RateLimitError:
+                llm.cooling_until = datetime.now() + timedelta(days=1)
+                self._update_models()
+                logger.warning(
+                    f"[{llm.provider}] change to cooling down, "
+                    f"Trying next provider..."
+                )
+                continue
+            except APIStatusError as e:
                 retries += 1
                 logger.warning(
                     f"[{llm.provider}] {e.status_code}: "
@@ -156,7 +197,7 @@ class LLM:
             except APITimeoutError:
                 retries += 1
                 logger.warning(
-                    f"{llm.provider} reach timeout of {self.timeout}"
+                    f"[{llm.provider}] reach timeout of {self.timeout}"
                 )
                 continue
             except APIConnectionError as e:
@@ -191,7 +232,7 @@ class LLM:
 
 
 if __name__ == "__main__":
-    setup_logging()
+    setup_logging(show_log=False)
     my_LLM = LLM(timeout=50, max_retries=0)
 
     try:
