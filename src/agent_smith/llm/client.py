@@ -1,0 +1,211 @@
+import os
+import sys
+import time
+from pathlib import Path
+import logging
+
+# from dotenv import load_dotenv
+from icecream import ic
+from openai import (
+    OpenAI,
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    RateLimitError)
+
+from agent_smith.models.llm_errors import LLMError
+from agent_smith.models.llm_provider import Config, LLMProvider
+from agent_smith.models.llm_response import LLMResponse
+from utils.constants import MODELS_PATH, SYSTEM_PROMPT
+from utils.logger import setup_logging
+logger = logging.getLogger()
+
+ic.configureOutput(includeContext=True, contextAbsPath=False)
+
+# load_dotenv()
+
+
+class LLM:
+    """Client that queries LLM providers in order until one succeeds.
+
+    Providers are loaded from the JSON file at `MODELS_PATH` on creation.
+    """
+
+    def __init__(self, timeout: float = 30, max_retries: int = 0) -> None:
+        """Load the providers and store the request settings.
+
+        Args:
+            timeout (float, optional): Timeout in seconds passed to the
+                OpenAI client. Defaults to 30.
+            max_retries (int, optional): Retries the OpenAI client makes
+                on each provider before failing. Defaults to 3.
+
+        Raises:
+            OSError: If the providers file cannot be read.
+            pydantic.ValidationError: If the providers file is not valid.
+        """
+        self.providers = self.load_providers()
+        self.timeout = timeout
+        self.max_retries = max_retries
+
+    def load_providers(self) -> list[LLMProvider]:
+        """Load the LLM providers from the file at `MODELS_PATH`.
+
+        Returns:
+            list[LLMProvider]: Providers in the order they will be tried.
+
+        Raises:
+            OSError: If the file cannot be read.
+            pydantic.ValidationError: If the content is not valid.
+        """
+        providers = \
+            Config.model_validate_json(Path(MODELS_PATH).read_text()).providers
+        return providers
+
+    def create_client(
+        self,
+        api_key: str,
+        base_url: str,
+    ) -> OpenAI:
+        """Create an OpenAI client using the instance's request settings.
+
+        Args:
+            api_key (str): API key of the provider.
+            base_url (str): Base URL of the provider's API.
+
+        Returns:
+            OpenAI: Client configured for the given provider.
+        """
+        return OpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            timeout=self.timeout,
+            max_retries=self.max_retries,
+        )
+
+    def generate(
+        self,
+        input_msg: str,
+        max_tokens: int = 500,
+            stop: list[str] | None = None) -> LLMResponse:
+        """Generate a response using the first provider that succeeds.
+
+        Providers without an API key in the environment are skipped. Those
+        that fail with an API status or connection error, or that return no
+        text or token usage, are discarded and the next one is tried.
+
+        Args:
+            input_msg (str): User message, sent after `SYSTEM_PROMPT`.
+            max_tokens (int, optional): Maximum number of tokens to
+                generate. Defaults to 500.
+            stop (list[str] | None, optional): Sequences that stop the
+                generation. Only the first 4 are used. Defaults to None.
+
+        Returns:
+            LLMResponse: Generated text and request metrics. `retries`
+                counts failed providers, not the OpenAI client's retries.
+
+        Raises:
+            LLMError: If no provider returns a valid response.
+        """
+        retries = 0
+        if not self.providers:
+            raise LLMError(
+                f"There is a problem with suppliers in the {MODELS_PATH} file")
+        for llm in self.providers:
+            api_key = os.getenv(llm.api_key_env)
+            if not api_key:
+                continue
+            try:
+                print(
+                    f"\nUsing model: {llm.model} from {llm.provider} provider."
+                )
+                start_time = time.perf_counter()
+
+                # == Creating the LLM client ==
+                client = self.create_client(
+                    api_key=api_key,
+                    base_url=llm.base_url,
+                )
+
+                # == Getting the response ==
+                response = client.chat.completions.create(
+                    model=llm.model,
+                    messages=[
+                        {
+                            "role": "developer",
+                            "content": SYSTEM_PROMPT,
+                        },
+                        {"role": "user", "content": input_msg},
+                    ],
+                    stop=stop[:4] if stop else None,  # OpenAI only admits 4
+                    max_tokens=max_tokens,
+                    extra_body=llm.extra_body,
+                )
+                elapsed_ms = (time.perf_counter() - start_time) * 1000
+                ic(elapsed_ms)
+
+            # == Posible exceptions ==
+            except (RateLimitError, APIStatusError) as e:
+                retries += 1
+                logger.warning(
+                    f"[{llm.provider}] {e.status_code}: "
+                    f"{e.message}. Trying next provider..."
+                )
+                continue
+            except APITimeoutError:
+                retries += 1
+                logger.warning(
+                    f"{llm.provider} reach timeout of {self.timeout}"
+                )
+                continue
+            except APIConnectionError as e:
+                retries += 1
+                logger.warning(
+                    f"\n[{llm.provider}] {e.message}. Trying next provider...")
+                continue
+
+            # == Getting the response text
+            llm_out_msg = (
+                response.choices[0].message.content
+                if response.choices else None
+            )
+
+            if not llm_out_msg or response.usage is None:
+                print(f"[{llm.provider}] Incomplete response. Trying next...")
+                retries += 1
+                continue
+
+            return LLMResponse(
+                output_text=llm_out_msg,
+                input_tokens=response.usage.prompt_tokens,
+                output_tokens=response.usage.completion_tokens,
+                total_tokens=response.usage.prompt_tokens
+                + response.usage.completion_tokens,
+                request_time_ms=elapsed_ms,
+                api_url=llm.base_url,
+                model_name=llm.model,
+                retries=retries,
+            )
+        raise LLMError("No LLM provider returned a valid response")
+
+
+if __name__ == "__main__":
+    setup_logging()
+    my_LLM = LLM(timeout=50, max_retries=0)
+
+    try:
+        response = my_LLM.generate(
+            input_msg="Calculate the sum of the first 100 numbers.",
+            max_tokens=250,
+            stop=["<end_code>", "</tool_call>", "Observation:"],
+        )
+    except Exception as e:
+        logger.error(
+            f"{e}. Error en suppliers"
+        )
+        sys.exit(1)
+
+    ic(response.output_text)
+    ic(response.input_tokens)
+    ic(response.output_tokens)

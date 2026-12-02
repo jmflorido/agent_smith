@@ -1,4 +1,4 @@
 [flake8]
-max-line-length = 150
+max-line-length = 79
 extend-ignore = E203, W503
-exclude = .git, __pycache__, data, venv, .venv, playgrould, 
+exclude = .git, __pycache__, data, venv, .venv, playground, src/agent_smith/models

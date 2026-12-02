@@ -11,7 +11,6 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICEN[CS]E*"]
 dependencies = [
-    "icecream>=2.3.0",
     "mcp[cli]>=2.3.0",
     "openai>=3.60.0",
     "pre-commit>=4.7.0",
@@ -21,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+    "icecream>=2.3.0",
     "flake8>=7.0.0",
     "mypy>=1.9.0",
     "pytest>=8.0.0",
@@ -47,3 +47,12 @@ packages = [
 [tool.mypy]
 mypy_path = "src"
 explicit_package_bases = true
+
+[tool.black]
+line-length = 79
+
+[tool.isort]
+profile = "black"
+line_length = 79
+src_paths = ["src", "tests"]
+

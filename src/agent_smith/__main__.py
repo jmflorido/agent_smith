@@ -8,7 +8,9 @@ def main() -> None:
     try:
         print("Agent Smith entry point")
     except KeyboardInterrupt:
-        print(f"\n{Colors.MAGENTA.value}Agent Smith exiting...{Colors.RESET.value}")
+        print(
+            f"\n{Colors.MAGENTA.value}Agent Smith exiting..."
+            f"{Colors.RESET.value}")
         sys.exit(0)
     except SystemExit as e:
         sys.exit(e.code)

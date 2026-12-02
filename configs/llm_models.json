@@ -1,5 +1,12 @@
 {
     "providers": [
+        {   "sdk": "openai",
+            "provider": "google",
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "api_key_env": "GEMINI_API_KEY",
+            "model": "gemini-4-hydrogen",
+            "extra_body": {"reasoning_effort": "low"}
+        },
         {
             "sdk": "openai",
             "provider": "groq",
@@ -15,13 +22,6 @@
             "api_key_env": "OPENROUTER_API_KEY",
             "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
             "extra_body": {"reasoning": {"enabled": false}}
-        },
-        {   "sdk": "openai",
-            "provider": "google",
-            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-            "api_key_env": "GEMINI_API_KEY",
-            "model": "gemini-4-hydrogen",
-            "extra_body": {"reasoning_effort": "low"}
         },
         {
             "sdk": "openai",
