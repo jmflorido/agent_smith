@@ -1,10 +1,10 @@
-import json
 from pathlib import Path
 from typing import Union
 
 from pydantic import ValidationError
 
 from src.agent_smith.models.sandbox_config import SandboxConfig
+from src.utils.files_utils import FilesUtils
 
 
 class SandboxConfigError(ValueError):
@@ -39,20 +39,14 @@ def load_sandbox_config(
             f"Sandbox config path is not a file: '{path}'"
         )
 
-    try:
-        raw_text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+    data = FilesUtils().open_files(
+        path, alt_name="sandbox config", is_json=True
+    )
+    if data is None:
         raise SandboxConfigError(
-            f"Could not read sandbox config file '{path}': {exc}"
-        ) from exc
-
-    try:
-        data = json.loads(raw_text)
-    except json.JSONDecodeError as exc:
-        raise SandboxConfigError(
-            f"Invalid JSON syntax in '{path}' "
-            f"(line {exc.lineno}, column {exc.colno}): {exc.msg}"
-        ) from exc
+            f"Could not load sandbox config from '{path}': "
+            "Invalid JSON syntax or unreadable file."
+        )
 
     if not isinstance(data, dict):
         raise SandboxConfigError(
