@@ -38,4 +38,5 @@ packages = [
     "src/agent_smith",
     "src/agent_mbpp",
     "src/agent_swebench",
+    "src/utils",
 ]
