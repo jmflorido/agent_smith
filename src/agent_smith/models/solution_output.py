@@ -17,7 +17,9 @@ class SolutionOutput(BaseModel):
         ...,
         description="Task identifier (MBPP task_id as string, or SWE-bench instance_id)",
     )
-    benchmark: str = Field(..., description="Benchmark type: 'mbpp' or ' swebench'")
+    benchmark: str = Field(
+        ..., description="Benchmark type: 'mbpp' or ' swebench'"
+    )
     success: bool = Field(
         ..., description="Whether the agent believes it solved the task"
     )
@@ -25,9 +27,12 @@ class SolutionOutput(BaseModel):
         ...,
         description="For MBPP: the Python function code. For SWE-bench: the git patch (diff)",
     )
-    iterations: int = Field(..., description="Number of agent loop iterations used")
+    iterations: int = Field(
+        ..., description="Number of agent loop iterations used"
+    )
     total_requests: int = Field(
-        ..., description="Total number of LLM API requests made (including retries)"
+        ...,
+        description="Total number of LLM API requests made (including retries)",
     )
     total_input_tokens: int = Field(
         ..., description="Sum of input_tokens across all steps"

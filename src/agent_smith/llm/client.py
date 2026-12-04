@@ -1,24 +1,27 @@
-from datetime import datetime, timedelta
+import logging
 import os
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
-import logging
 
 # from dotenv import load_dotenv
 from icecream import ic
 from openai import (
-    OpenAI,
     APIConnectionError,
     APIStatusError,
     APITimeoutError,
-    RateLimitError)
+    OpenAI,
+    RateLimitError,
+)
+from pydantic import ValidationError
 
 from agent_smith.models.llm_errors import LLMError
 from agent_smith.models.llm_provider import Config, LLMProvider
 from agent_smith.models.llm_response import LLMResponse
 from utils.constants import MODELS_PATH, SYSTEM_PROMPT
 from utils.logger import setup_logging
+
 logger = logging.getLogger()
 
 ic.configureOutput(includeContext=True, contextAbsPath=False)
@@ -45,7 +48,11 @@ class LLM:
             OSError: If the providers file cannot be read.
             pydantic.ValidationError: If the providers file is not valid.
         """
-        self.providers = self._load_providers()
+        try:
+            self.providers = self._load_providers()
+        except LLMError as e:
+            print(e)
+            sys.exit(1)
         self.timeout = timeout
         self.max_retries = max_retries
 
@@ -59,8 +66,28 @@ class LLM:
             OSError: If the file cannot be read.
             pydantic.ValidationError: If the content is not valid.
         """
-        providers = \
-            Config.model_validate_json(Path(MODELS_PATH).read_text()).providers
+        try:
+            with open(MODELS_PATH) as mp:
+                data = mp.read()
+            providers = Config.model_validate_json(data).providers
+        except FileNotFoundError as e:
+            logger.error(f"The {MODELS_PATH} config file was not found!.")
+            raise LLMError(e)
+            # return []
+        except PermissionError as e:
+            logger.error(
+                f"The {MODELS_PATH} config file cannot be read!. "
+                "Please, check file permissions!."
+            )
+            raise LLMError(e)
+            # return []
+        except ValidationError as e:
+            logger.error(
+                f"The {MODELS_PATH} config file is corrupted. "
+                "Please, check the json format."
+            )
+            raise LLMError(e)
+
         return providers
 
     def _create_client(
@@ -103,7 +130,8 @@ class LLM:
         self,
         input_msg: str,
         max_tokens: int = 500,
-            stop: list[str] | None = None) -> LLMResponse:
+        stop: list[str] | None = None,
+    ) -> LLMResponse:
         """Generate a response using the first provider that succeeds.
 
         Providers are tried in order. Those without an API key in the
@@ -133,19 +161,22 @@ class LLM:
         retries = 0
         if not self.providers:
             raise LLMError(
-                f"There is a problem with suppliers in the {MODELS_PATH} file")
+                f"There is a problem with suppliers in the {MODELS_PATH} file"
+            )
         for llm in self.providers:
             api_key = os.getenv(llm.api_key_env)
             if not api_key:
                 logger.debug(
-                    f"{llm.model} has not API Key. "
-                    f"Trying next provider...")
+                    f"{llm.model} has not API Key. " f"Trying next provider..."
+                )
                 continue
-            if llm.cooling_until is not None and \
-                    datetime.now() < llm.cooling_until:
+            if (
+                llm.cooling_until is not None
+                and datetime.now() < llm.cooling_until
+            ):
                 logger.debug(
-                    f"{llm.model} is cooling down. "
-                    f"Trying next provider...")
+                    f"{llm.model} is cooling down. " f"Trying next provider..."
+                )
                 continue
             else:
                 llm.cooling_until = None
@@ -203,13 +234,15 @@ class LLM:
             except APIConnectionError as e:
                 retries += 1
                 logger.warning(
-                    f"\n[{llm.provider}] {e.message}. Trying next provider...")
+                    f"\n[{llm.provider}] {e.message}. Trying next provider..."
+                )
                 continue
 
             # == Getting the response text
             llm_out_msg = (
                 response.choices[0].message.content
-                if response.choices else None
+                if response.choices
+                else None
             )
 
             if not llm_out_msg or response.usage is None:
@@ -242,9 +275,7 @@ if __name__ == "__main__":
             stop=["<end_code>", "</tool_call>", "Observation:"],
         )
     except Exception as e:
-        logger.error(
-            f"{e}. Error en suppliers"
-        )
+        logger.error(f"{e}. Error en suppliers")
         sys.exit(1)
 
     ic(response.output_text)

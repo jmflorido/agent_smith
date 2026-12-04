@@ -10,7 +10,8 @@ def main() -> None:
     except KeyboardInterrupt:
         print(
             f"\n{Colors.MAGENTA.value}Agent Smith exiting..."
-            f"{Colors.RESET.value}")
+            f"{Colors.RESET.value}"
+        )
         sys.exit(0)
     except SystemExit as e:
         sys.exit(e.code)
