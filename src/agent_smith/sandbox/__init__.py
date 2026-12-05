@@ -11,6 +11,7 @@ from src.agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
 )
+from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
 from src.agent_smith.sandbox.imports_guard import (
     SandboxImportError,
     is_module_authorized,
@@ -24,6 +25,7 @@ __all__ = [
     "ExecutionResult",
     "FORBIDDEN_ATTRIBUTES",
     "FORBIDDEN_BUILTINS",
+    "FilesystemAuditGuard",
     "SandboxConfigError",
     "SandboxImportError",
     "SandboxSecurityError",

@@ -1,7 +1,7 @@
 import ast
 import builtins
 import os
-from typing import Any, Callable, Dict, Iterable, Sequence
+from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
 from src.agent_smith.sandbox.imports_guard import (
     make_safe_getattr,
@@ -205,6 +205,7 @@ def make_safe_delattr() -> Callable[[Any, str], None]:
 def build_restricted_builtins(
     authorized_imports: Sequence[str],
     allowed_directories: Sequence[str],
+    import_context_factory: Optional[Callable[[], Any]] = None,
 ) -> Dict[str, Any]:
     """Construct the restricted `__builtins__` mapping for the sandbox.
 
@@ -227,7 +228,10 @@ def build_restricted_builtins(
     for blocked_name in FORBIDDEN_BUILTINS:
         safe_builtins[blocked_name] = _make_blocked_builtin(blocked_name)
 
-    safe_builtins["__import__"] = make_safe_import(authorized_imports)
+    safe_builtins["__import__"] = make_safe_import(
+        authorized_imports,
+        import_context_factory=import_context_factory,
+    )
     safe_builtins["open"] = make_restricted_open(allowed_directories)
     safe_builtins["getattr"] = make_safe_getattr(
         extra_forbidden_attrs=FORBIDDEN_ATTRIBUTES

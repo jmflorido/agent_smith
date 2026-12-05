@@ -204,9 +204,16 @@ def validate_imports_ast(
 
 def make_safe_import(
     authorized_patterns: Sequence[str],
+    import_context_factory: Optional[Callable[[], Any]] = None,
 ) -> Callable[..., ModuleType]:
     """Build a replacement `__import__` function enforcing the allowlist."""
     patterns = tuple(authorized_patterns)
+
+    def _load_real(name: str, fromlist: Sequence[str]) -> ModuleType:
+        if import_context_factory is not None:
+            with import_context_factory():
+                return _REAL_IMPORT(name, {}, {}, fromlist, 0)
+        return _REAL_IMPORT(name, {}, {}, fromlist, 0)
 
     def _safe_import(
         name: str,
@@ -234,7 +241,7 @@ def make_safe_import(
                 # `from math import sqrt` is allowed, unless `candidate` is
                 # itself an unauthorized submodule import attempt on a package
                 # that is not authorized via `pkg.*`.
-                top_mod = _REAL_IMPORT(name)
+                top_mod = _load_real(name, ())
                 attr_val = getattr(top_mod, item, None)
                 if isinstance(attr_val, ModuleType):
                     if not is_module_authorized(candidate, patterns):
@@ -243,7 +250,7 @@ def make_safe_import(
         # Call real import with empty globals/locals so internal relative
         # imports inside standard library modules (e.g. `datetime` importing
         # `time` or `_strptime` in C/Python) continue to work seamlessly.
-        module = _REAL_IMPORT(name, {}, {}, fromlist, 0)
+        module = _load_real(name, fromlist)
 
         # If `from pkg import submod` triggered loading a submodule, verify it
         if fromlist:

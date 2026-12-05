@@ -12,6 +12,7 @@ from src.agent_smith.sandbox.builtins_guard import (
     build_restricted_builtins,
     validate_builtins_and_attributes_ast,
 )
+from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
 from src.agent_smith.sandbox.imports_guard import validate_imports_ast
 
 
@@ -122,11 +123,14 @@ def _worker_loop(
             "stdout": str, "stderr": str}`
     """
     config = SandboxConfig.model_validate(config_data)
+    fs_guard = FilesystemAuditGuard(config.allowed_directories)
+    fs_guard.install()
 
     def _build_safe_builtins() -> Dict[str, Any]:
         return build_restricted_builtins(
             authorized_imports=config.authorized_imports,
             allowed_directories=config.allowed_directories,
+            import_context_factory=fs_guard.allow_internal_import,
         )
 
     def _final_answer(answer: Any = "") -> None:
@@ -194,7 +198,8 @@ def _worker_loop(
                         )
                         validate_builtins_and_attributes_ast(tree)
                         compiled = compile(tree, "<sandbox>", "exec")
-                        exec(compiled, namespace, namespace)
+                        with fs_guard.enforce():
+                            exec(compiled, namespace, namespace)
                 except _FinalAnswerSignal as sig:
                     conn.send(
                         {
