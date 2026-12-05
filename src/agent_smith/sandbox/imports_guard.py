@@ -261,13 +261,18 @@ def make_safe_import(
     return _safe_import
 
 
-def make_safe_getattr() -> Callable[..., Any]:
+def make_safe_getattr(
+    extra_forbidden_attrs: Optional[Iterable[str]] = None,
+) -> Callable[..., Any]:
     """Build a replacement `getattr` blocking `__import__` and internals."""
+    forbidden = set(_FORBIDDEN_DUNDER_ATTRS)
+    if extra_forbidden_attrs is not None:
+        forbidden.update(extra_forbidden_attrs)
 
     def _safe_getattr(obj: Any, name: str, *default: Any) -> Any:
         if not isinstance(name, str):
             raise TypeError("getattr(): attribute name must be string")
-        if name in _FORBIDDEN_DUNDER_ATTRS:
+        if name in forbidden:
             raise SandboxImportError(
                 f"Accessing '{name}' via getattr() is blocked by the "
                 "sandbox security policy."

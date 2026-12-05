@@ -114,8 +114,9 @@ class TestSandboxImportsAllowlist:
 
             # Dynamic string getattr(..., '__imp' + 'ort__') caught at runtime
             res_dynamic = worker.execute(
+                "import math\n"
                 "key = '__imp' + 'ort__'\n"
-                "fn = getattr(__builtins__, key)\n"
+                "fn = getattr(math, key)\n"
             )
             assert res_dynamic.success is False
             assert res_dynamic.error is not None

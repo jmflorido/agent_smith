@@ -1,4 +1,3 @@
-import builtins
 import io
 import multiprocessing
 import traceback
@@ -9,11 +8,11 @@ from multiprocessing.process import BaseProcess
 from typing import Any, Callable, Dict, Optional
 
 from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.imports_guard import (
-    make_safe_getattr,
-    make_safe_import,
-    validate_imports_ast,
+from src.agent_smith.sandbox.builtins_guard import (
+    build_restricted_builtins,
+    validate_builtins_and_attributes_ast,
 )
+from src.agent_smith.sandbox.imports_guard import validate_imports_ast
 
 
 @dataclass(frozen=True)
@@ -123,14 +122,12 @@ def _worker_loop(
             "stdout": str, "stderr": str}`
     """
     config = SandboxConfig.model_validate(config_data)
-    safe_import = make_safe_import(config.authorized_imports)
-    safe_getattr = make_safe_getattr()
 
     def _build_safe_builtins() -> Dict[str, Any]:
-        safe_b = dict(builtins.__dict__)
-        safe_b["__import__"] = safe_import
-        safe_b["getattr"] = safe_getattr
-        return safe_b
+        return build_restricted_builtins(
+            authorized_imports=config.authorized_imports,
+            allowed_directories=config.allowed_directories,
+        )
 
     def _final_answer(answer: Any = "") -> None:
         raise _FinalAnswerSignal(answer)
@@ -195,6 +192,7 @@ def _worker_loop(
                         tree = validate_imports_ast(
                             code, config.authorized_imports
                         )
+                        validate_builtins_and_attributes_ast(tree)
                         compiled = compile(tree, "<sandbox>", "exec")
                         exec(compiled, namespace, namespace)
                 except _FinalAnswerSignal as sig:

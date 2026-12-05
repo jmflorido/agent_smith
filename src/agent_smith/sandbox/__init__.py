@@ -1,3 +1,12 @@
+from src.agent_smith.sandbox.builtins_guard import (
+    FORBIDDEN_ATTRIBUTES,
+    FORBIDDEN_BUILTINS,
+    SandboxSecurityError,
+    build_restricted_builtins,
+    is_path_allowed,
+    make_restricted_open,
+    validate_builtins_and_attributes_ast,
+)
 from src.agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
@@ -13,12 +22,19 @@ from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
 
 __all__ = [
     "ExecutionResult",
+    "FORBIDDEN_ATTRIBUTES",
+    "FORBIDDEN_BUILTINS",
     "SandboxConfigError",
     "SandboxImportError",
+    "SandboxSecurityError",
     "SandboxWorker",
+    "build_restricted_builtins",
     "is_module_authorized",
+    "is_path_allowed",
     "load_sandbox_config",
+    "make_restricted_open",
     "make_safe_getattr",
     "make_safe_import",
+    "validate_builtins_and_attributes_ast",
     "validate_imports_ast",
 ]
