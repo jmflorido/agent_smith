@@ -14,6 +14,12 @@ from src.agent_smith.sandbox.builtins_guard import (
     build_restricted_builtins,
     validate_builtins_and_attributes_ast,
 )
+from src.agent_smith.sandbox.feedback import (
+    DEFAULT_MAX_OUTPUT_CHARS,
+    format_empty_execution_feedback,
+    format_timeout_feedback,
+    truncate_output,
+)
 from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
 from src.agent_smith.sandbox.imports_guard import validate_imports_ast
 from src.agent_smith.sandbox.memory_guard import (
@@ -51,6 +57,7 @@ class ExecutionResult:
     final_answer_value: Optional[str] = None
     timed_out: bool = False
     memory_exceeded: bool = False
+    truncated: bool = False
 
     @property
     def success(self) -> bool:
@@ -63,7 +70,12 @@ class ExecutionResult:
 
     @property
     def combined_output(self) -> str:
-        """Return combined stdout, stderr, and traceback for observations."""
+        """Return combined stdout, stderr, and traceback for observations.
+
+        Never returns an empty string: if execution succeeded without emitting
+        output, returns an explicit feedback message so the LLM is never left
+        guessing (§V.1).
+        """
         parts = []
         if self.stdout:
             parts.append(self.stdout)
@@ -73,7 +85,16 @@ class ExecutionResult:
             parts.append(self.traceback)
         elif self.error:
             parts.append(self.error)
+        if not parts:
+            if self.final_answer_called:
+                return "[final_answer() called successfully.]"
+            return format_empty_execution_feedback()
         return "\n".join(parts)
+
+    @property
+    def observation(self) -> str:
+        """Return the guaranteed non-empty observation text for the LLM."""
+        return self.combined_output
 
 
 class _PipeTeeStream(io.TextIOBase):
@@ -378,8 +399,12 @@ class SandboxWorker:
         self,
         config: Optional[SandboxConfig] = None,
         tools: Optional[Dict[str, Callable[..., Any]]] = None,
+        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
     ) -> None:
+        if max_output_chars <= 0:
+            raise ValueError("max_output_chars must be a positive integer.")
         self.config: SandboxConfig = config or SandboxConfig()
+        self.max_output_chars: int = max_output_chars
         self._tools: Dict[str, Callable[..., Any]] = (
             {k: v for k, v in tools.items() if k != FINAL_ANSWER_NAME}
             if tools
@@ -578,11 +603,11 @@ class SandboxWorker:
                     captured = None if val is None else str(val)
                     self._final_answer_called = True
                     self._final_answer_value = captured
-                    return ExecutionResult(
+                    return self._build_result(
                         stdout=str(msg.get("stdout", "")),
                         stderr=str(msg.get("stderr", "")),
                         error=None,
-                        traceback=None,
+                        traceback_str=None,
                         final_answer_called=True,
                         final_answer_value=captured,
                     )
@@ -604,11 +629,11 @@ class SandboxWorker:
                     err = msg.get("error")
                     tb = msg.get("traceback")
                     mem_exc = bool(msg.get("memory_exceeded", False))
-                    return ExecutionResult(
+                    return self._build_result(
                         stdout=str(msg.get("stdout", "")),
                         stderr=str(msg.get("stderr", "")),
                         error=None if err is None else str(err),
-                        traceback=None if tb is None else str(tb),
+                        traceback_str=None if tb is None else str(tb),
                         final_answer_called=False,
                         final_answer_value=None,
                         memory_exceeded=mem_exc,
@@ -639,13 +664,45 @@ class SandboxWorker:
                 ),
                 worker_restarted=True,
             )
-            return ExecutionResult(
+            return self._build_result(
                 stdout="".join(partial_stdout),
                 stderr="".join(partial_stderr),
                 error=err_msg,
-                traceback=None,
+                traceback_str=None,
                 memory_exceeded=True,
             )
+
+    def _build_result(
+        self,
+        stdout: str = "",
+        stderr: str = "",
+        error: Optional[str] = None,
+        traceback_str: Optional[str] = None,
+        final_answer_called: bool = False,
+        final_answer_value: Optional[str] = None,
+        timed_out: bool = False,
+        memory_exceeded: bool = False,
+    ) -> ExecutionResult:
+        """Apply configurable output truncation and construct result."""
+        out_text, out_trunc = truncate_output(stdout, self.max_output_chars)
+        err_text, err_trunc = truncate_output(stderr, self.max_output_chars)
+        tb_text: Optional[str] = traceback_str
+        tb_trunc = False
+        if traceback_str is not None:
+            tb_text, tb_trunc = truncate_output(
+                traceback_str, self.max_output_chars
+            )
+        return ExecutionResult(
+            stdout=out_text,
+            stderr=err_text,
+            error=error,
+            traceback=tb_text,
+            final_answer_called=final_answer_called,
+            final_answer_value=final_answer_value,
+            timed_out=timed_out,
+            memory_exceeded=memory_exceeded,
+            truncated=(out_trunc or err_trunc or tb_trunc),
+        )
 
     def _handle_timeout(
         self,
@@ -659,22 +716,16 @@ class SandboxWorker:
             self._process.join(timeout=1.0)
         self.restart()
 
-        timeout_label = (
-            f"{int(max_time)}s"
-            if max_time.is_integer()
-            else f"{max_time:.2f}s"
+        notice = format_timeout_feedback(
+            max_time_seconds=max_time,
+            partial_stdout=partial_stdout,
+            partial_stderr=partial_stderr,
         )
-        notice = (
-            f"TimeoutError: Execution exceeded the maximum allowed time of "
-            f"{timeout_label} (output is partial). The sandbox worker process "
-            f"was terminated and relaunched; all previously defined variables "
-            f"and in-memory state were lost."
-        )
-        return ExecutionResult(
+        return self._build_result(
             stdout=partial_stdout,
             stderr=partial_stderr,
             error=notice,
-            traceback=None,
+            traceback_str=None,
             final_answer_called=False,
             final_answer_value=None,
             timed_out=True,
