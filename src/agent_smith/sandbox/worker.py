@@ -23,6 +23,9 @@ from src.agent_smith.sandbox.memory_guard import (
 )
 from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
 
+# Reserved built-in sandbox construct name (§V.2.2). Never provided by MCP.
+FINAL_ANSWER_NAME = "final_answer"
+
 
 @dataclass(frozen=True)
 class ExecutionResult:
@@ -191,7 +194,11 @@ def _worker_loop(
         )
 
     def _final_answer(answer: Any = "") -> None:
+        """Signal task completion to the agent loop with the final answer."""
         raise _FinalAnswerSignal(answer)
+
+    _final_answer.__name__ = FINAL_ANSWER_NAME
+    _final_answer.__qualname__ = FINAL_ANSWER_NAME
 
     namespace: Dict[str, Any] = {}
 
@@ -200,8 +207,10 @@ def _worker_loop(
         namespace["__name__"] = "__sandbox__"
         namespace["__builtins__"] = _build_safe_builtins()
         for name in current_tools:
+            if name == FINAL_ANSWER_NAME:
+                continue
             namespace[name] = _make_tool_proxy(conn, name)
-        namespace["final_answer"] = _final_answer
+        namespace[FINAL_ANSWER_NAME] = _final_answer
 
     _init_namespace(tool_names)
 
@@ -225,14 +234,22 @@ def _worker_loop(
                 continue
 
             if msg_type == "register_tools":
-                new_tools = list(msg.get("tool_names", []))
+                new_tools = [
+                    name
+                    for name in msg.get("tool_names", [])
+                    if name != FINAL_ANSWER_NAME
+                ]
                 for name in tool_names:
-                    if name not in new_tools and name in namespace:
+                    if (
+                        name != FINAL_ANSWER_NAME
+                        and name not in new_tools
+                        and name in namespace
+                    ):
                         del namespace[name]
                 tool_names = new_tools
                 for name in tool_names:
                     namespace[name] = _make_tool_proxy(conn, name)
-                namespace["final_answer"] = _final_answer
+                namespace[FINAL_ANSWER_NAME] = _final_answer
                 conn.send({"type": "register_tools_ack"})
                 continue
 
@@ -243,7 +260,7 @@ def _worker_loop(
 
                 # Ensure built-in sandbox constructs cannot stay overwritten
                 namespace["__builtins__"] = _build_safe_builtins()
-                namespace["final_answer"] = _final_answer
+                namespace[FINAL_ANSWER_NAME] = _final_answer
 
                 try:
                     with (
@@ -350,16 +367,35 @@ class SandboxWorker:
     ) -> None:
         self.config: SandboxConfig = config or SandboxConfig()
         self._tools: Dict[str, Callable[..., Any]] = (
-            dict(tools) if tools else {}
+            {k: v for k, v in tools.items() if k != FINAL_ANSWER_NAME}
+            if tools
+            else {}
         )
         self._ctx = multiprocessing.get_context("spawn")
         self._parent_conn: Optional[Connection] = None
         self._process: Optional[BaseProcess] = None
+        self._final_answer_called: bool = False
+        self._final_answer_value: Optional[str] = None
 
     @property
     def is_alive(self) -> bool:
         """Return True if the child worker process is currently running."""
         return self._process is not None and self._process.is_alive()
+
+    @property
+    def has_final_answer(self) -> bool:
+        """Return True if `final_answer()` has been called in this session."""
+        return self._final_answer_called
+
+    @property
+    def final_answer_value(self) -> Optional[str]:
+        """Return the last value passed to `final_answer()`, or None."""
+        return self._final_answer_value
+
+    def clear_final_answer(self) -> None:
+        """Clear any previously captured `final_answer()` completion state."""
+        self._final_answer_called = False
+        self._final_answer_value = None
 
     def start(self) -> None:
         """Spawn the child worker process if it is not already running."""
@@ -410,11 +446,13 @@ class SandboxWorker:
 
     def restart(self) -> None:
         """Terminate the current child process and spawn a fresh one."""
+        self.clear_final_answer()
         self.stop()
         self.start()
 
     def reset_namespace(self) -> None:
         """Clear all user variables in the child process namespace."""
+        self.clear_final_answer()
         if not self.is_alive or self._parent_conn is None:
             self.start()
             return
@@ -424,8 +462,14 @@ class SandboxWorker:
             raise RuntimeError("Failed to reset sandbox worker namespace.")
 
     def register_tools(self, tools: Dict[str, Callable[..., Any]]) -> None:
-        """Register or update tool callables exposed to the child namespace."""
-        self._tools = dict(tools)
+        """Register or update tool callables exposed to the child namespace.
+
+        `final_answer` is a built-in sandbox construct (§V.2.2) and cannot be
+        overridden or removed by MCP tool registration.
+        """
+        self._tools = {
+            k: v for k, v in tools.items() if k != FINAL_ANSWER_NAME
+        }
         if self.is_alive and self._parent_conn is not None:
             self._parent_conn.send(
                 {
@@ -517,13 +561,16 @@ class SandboxWorker:
 
                 if msg_type == "final_answer":
                     val = msg.get("value")
+                    captured = None if val is None else str(val)
+                    self._final_answer_called = True
+                    self._final_answer_value = captured
                     return ExecutionResult(
                         stdout=str(msg.get("stdout", "")),
                         stderr=str(msg.get("stderr", "")),
                         error=None,
                         traceback=None,
                         final_answer_called=True,
-                        final_answer_value=(None if val is None else str(val)),
+                        final_answer_value=captured,
                     )
 
                 if msg_type == "control_exception":

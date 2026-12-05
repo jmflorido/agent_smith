@@ -26,10 +26,15 @@ from src.agent_smith.sandbox.memory_guard import (
     validate_memory_ast,
 )
 from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
-from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
+from src.agent_smith.sandbox.worker import (
+    FINAL_ANSWER_NAME,
+    ExecutionResult,
+    SandboxWorker,
+)
 
 __all__ = [
     "ExecutionResult",
+    "FINAL_ANSWER_NAME",
     "FORBIDDEN_ATTRIBUTES",
     "FORBIDDEN_BUILTINS",
     "FilesystemAuditGuard",
