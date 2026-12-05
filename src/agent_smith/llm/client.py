@@ -18,7 +18,8 @@ from pydantic import ValidationError
 
 from agent_smith.models.llm_errors import LLMError
 from agent_smith.models.llm_provider import Config, LLMProvider
-from agent_smith.models.llm_response import LLMResponse
+# from agent_smith.models.llm_response import LLMResponse
+from agent_smith.models.step_metrics import StepMetrics
 from utils.constants import MODELS_PATH, SYSTEM_PROMPT
 from utils.logger import setup_logging
 
@@ -131,7 +132,7 @@ class LLM:
         input_msg: str,
         max_tokens: int = 500,
         stop: list[str] | None = None,
-    ) -> LLMResponse:
+    ) -> StepMetrics:
         """Generate a response using the first provider that succeeds.
 
         Providers are tried in order. Those without an API key in the
@@ -149,8 +150,8 @@ class LLM:
                 generation. Only the first 4 are used. Defaults to None.
 
         Returns:
-            LLMResponse: Generated text and request metrics. `retries`
-                counts failed providers, excluding rate limits and the
+            StepMetrics: Generated text and request metrics. `retries`
+                counts failed providers, excluding the
                 OpenAI client's own retries.
 
         Raises:
@@ -211,6 +212,7 @@ class LLM:
 
             # == Posible exceptions ==
             except RateLimitError:
+                retries += 1
                 llm.cooling_until = datetime.now() + timedelta(days=1)
                 self._update_models()
                 logger.warning(
@@ -250,16 +252,15 @@ class LLM:
                 retries += 1
                 continue
 
-            return LLMResponse(
-                output_text=llm_out_msg,
+            return StepMetrics(
+                step=0,  # Overwrite when the loop starts
                 input_tokens=response.usage.prompt_tokens,
                 output_tokens=response.usage.completion_tokens,
-                total_tokens=response.usage.prompt_tokens
-                + response.usage.completion_tokens,
                 request_time_ms=elapsed_ms,
                 api_url=llm.base_url,
                 model_name=llm.model,
-                retries=retries,
+                llm_output=llm_out_msg,
+                retries=retries
             )
         raise LLMError("No LLM provider returned a valid response")
 
@@ -275,9 +276,10 @@ if __name__ == "__main__":
             stop=["<end_code>", "</tool_call>", "Observation:"],
         )
     except Exception as e:
-        logger.error(f"{e}. Error en suppliers")
+        logger.error(f"{e}. Error getting the LLM response.")
         sys.exit(1)
 
-    ic(response.output_text)
+    ic(response.llm_output)
     ic(response.input_tokens)
     ic(response.output_tokens)
+    ic(response.retries)

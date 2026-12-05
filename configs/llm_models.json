@@ -2,18 +2,18 @@
     "providers": [
         {
             "sdk": "openai",
-            "provider": "groq_2",
-            "base_url": "https://api.groq.com/openai/v1",
-            "api_key_env": "GROQ_API_KEY_2",
-            "model": "qwen/qwen3.8-27b",
-            "extra_body": {"reasoning_effort": "low"}
-        },
-        {
-            "sdk": "openai",
             "provider": "groq",
             "base_url": "https://api.groq.com/openai/v1",
             "api_key_env": "GROQ_API_KEY",
             "model": "openai/gpt-oss-120b",
+            "extra_body": {"reasoning_effort": "low"}
+        },
+        {
+            "sdk": "openai",
+            "provider": "groq_2",
+            "base_url": "https://api.groq.com/openai/v1",
+            "api_key_env": "GROQ_API_KEY_2",
+            "model": "openai/gpt-oss-20b",
             "extra_body": {"reasoning_effort": "low"}
         },
         {
