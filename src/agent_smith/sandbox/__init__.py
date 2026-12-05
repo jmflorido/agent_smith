@@ -19,6 +19,7 @@ from src.agent_smith.sandbox.imports_guard import (
     make_safe_import,
     validate_imports_ast,
 )
+from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
 from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "FORBIDDEN_ATTRIBUTES",
     "FORBIDDEN_BUILTINS",
     "FilesystemAuditGuard",
+    "NetworkAuditGuard",
     "SandboxConfigError",
     "SandboxImportError",
     "SandboxSecurityError",

@@ -7,6 +7,7 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from typing import Any, Callable, Dict, Optional
 
+import encodings.idna  # noqa: F401
 from src.agent_smith.models.sandbox_config import SandboxConfig
 from src.agent_smith.sandbox.builtins_guard import (
     build_restricted_builtins,
@@ -14,6 +15,7 @@ from src.agent_smith.sandbox.builtins_guard import (
 )
 from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
 from src.agent_smith.sandbox.imports_guard import validate_imports_ast
+from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,8 @@ def _worker_loop(
     config = SandboxConfig.model_validate(config_data)
     fs_guard = FilesystemAuditGuard(config.allowed_directories)
     fs_guard.install()
+    net_guard = NetworkAuditGuard()
+    net_guard.install()
 
     def _build_safe_builtins() -> Dict[str, Any]:
         return build_restricted_builtins(
@@ -198,7 +202,7 @@ def _worker_loop(
                         )
                         validate_builtins_and_attributes_ast(tree)
                         compiled = compile(tree, "<sandbox>", "exec")
-                        with fs_guard.enforce():
+                        with fs_guard.enforce(), net_guard.enforce():
                             exec(compiled, namespace, namespace)
                 except _FinalAnswerSignal as sig:
                     conn.send(
