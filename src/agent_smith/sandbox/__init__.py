@@ -36,6 +36,7 @@ from src.agent_smith.sandbox.memory_guard import (
     validate_memory_ast,
 )
 from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
+from src.agent_smith.sandbox.repl import EXIT_COMMANDS, SandboxREPL
 from src.agent_smith.sandbox.worker import (
     FINAL_ANSWER_NAME,
     ExecutionResult,
@@ -44,6 +45,7 @@ from src.agent_smith.sandbox.worker import (
 
 __all__ = [
     "DEFAULT_MAX_OUTPUT_CHARS",
+    "EXIT_COMMANDS",
     "ExecutionResult",
     "FINAL_ANSWER_NAME",
     "FORBIDDEN_ATTRIBUTES",
@@ -53,6 +55,7 @@ __all__ = [
     "NetworkAuditGuard",
     "SandboxConfigError",
     "SandboxImportError",
+    "SandboxREPL",
     "SandboxSecurityError",
     "SandboxWorker",
     "apply_process_memory_rlimit",
