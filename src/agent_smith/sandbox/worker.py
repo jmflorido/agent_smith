@@ -1,5 +1,6 @@
 import io
 import multiprocessing
+import time
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
@@ -30,6 +31,8 @@ class ExecutionResult:
         final_answer_called: True if `final_answer(...)` was invoked.
         final_answer_value: String representation of the argument passed to
             `final_answer(...)`, or None if not called.
+        timed_out: True if execution exceeded `max_execution_time_seconds`
+            and the child worker process had to be killed and relaunched.
     """
 
     stdout: str = ""
@@ -38,11 +41,12 @@ class ExecutionResult:
     traceback: Optional[str] = None
     final_answer_called: bool = False
     final_answer_value: Optional[str] = None
+    timed_out: bool = False
 
     @property
     def success(self) -> bool:
         """Return True if the code executed without raising an exception."""
-        return self.error is None
+        return self.error is None and not self.timed_out
 
     @property
     def combined_output(self) -> str:
@@ -57,6 +61,43 @@ class ExecutionResult:
         elif self.error:
             parts.append(self.error)
         return "\n".join(parts)
+
+
+class _PipeTeeStream(io.TextIOBase):
+    """Stream that buffers output locally and forwards chunks over the pipe.
+
+    Used inside the child worker so that if the parent kills the child on
+    an execution timeout, any stdout/stderr emitted prior to the timeout
+    is already available in the parent process as partial output.
+    """
+
+    def __init__(self, conn: Connection, stream_name: str) -> None:
+        super().__init__()
+        self._conn = conn
+        self._stream_name = stream_name
+        self._buffer = io.StringIO()
+
+    def write(self, s: str) -> int:
+        if not s:
+            return 0
+        written = self._buffer.write(s)
+        try:
+            self._conn.send(
+                {
+                    "type": "stream",
+                    "stream": self._stream_name,
+                    "data": s,
+                }
+            )
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+        return written
+
+    def flush(self) -> None:
+        self._buffer.flush()
+
+    def getvalue(self) -> str:
+        return self._buffer.getvalue()
 
 
 class _FinalAnswerSignal(BaseException):
@@ -185,8 +226,8 @@ def _worker_loop(
 
             if msg_type == "execute":
                 code = str(msg.get("code", ""))
-                stdout_buf = io.StringIO()
-                stderr_buf = io.StringIO()
+                stdout_buf = _PipeTeeStream(conn, "stdout")
+                stderr_buf = _PipeTeeStream(conn, "stderr")
 
                 # Ensure built-in sandbox constructs cannot stay overwritten
                 namespace["__builtins__"] = _build_safe_builtins()
@@ -366,22 +407,54 @@ class SandboxWorker:
             ):
                 raise RuntimeError("Failed to update tools in sandbox worker.")
 
-    def execute(self, code: str) -> ExecutionResult:
+    def execute(
+        self,
+        code: str,
+        timeout_seconds: Optional[float] = None,
+    ) -> ExecutionResult:
         """Execute a Python snippet inside the persistent child worker.
 
-        Handles intermediate tool call requests from the child over the pipe,
-        returns captured stdout/stderr/tracebacks, captures `final_answer()`,
-        and propagates `KeyboardInterrupt` and `SystemExit` to the caller.
+        - Enforces `timeout_seconds` (defaults to
+          `self.config.max_execution_time_seconds`) strictly on sandboxed code
+          execution. Time spent inside parent-side MCP tool calls does NOT
+          count toward the sandbox timeout (§V.2).
+        - If the timeout is exceeded, kills and relaunches the child worker,
+          returning any partial stdout/stderr captured so far along with an
+          explicit warning that the execution timed out and the namespace
+          state was reset.
+        - Propagates `KeyboardInterrupt` and `SystemExit` to the caller.
         """
         if not self.is_alive or self._parent_conn is None:
             self.start()
 
         assert self._parent_conn is not None
 
+        max_time = (
+            float(timeout_seconds)
+            if timeout_seconds is not None
+            else float(self.config.max_execution_time_seconds)
+        )
+        remaining_time = max_time
+        partial_stdout: list[str] = []
+        partial_stderr: list[str] = []
+
         try:
             self._parent_conn.send({"type": "execute", "code": code})
 
             while True:
+                wait_slice = max(0.0, remaining_time)
+                poll_start = time.monotonic()
+                has_msg = self._parent_conn.poll(wait_slice)
+                elapsed = time.monotonic() - poll_start
+                remaining_time -= elapsed
+
+                if not has_msg:
+                    return self._handle_timeout(
+                        max_time=max_time,
+                        partial_stdout="".join(partial_stdout),
+                        partial_stderr="".join(partial_stderr),
+                    )
+
                 msg = self._parent_conn.recv()
                 if not isinstance(msg, dict):
                     return ExecutionResult(
@@ -390,10 +463,22 @@ class SandboxWorker:
 
                 msg_type = msg.get("type")
 
+                if msg_type == "stream":
+                    stream_name = msg.get("stream")
+                    data = str(msg.get("data", ""))
+                    if stream_name == "stdout":
+                        partial_stdout.append(data)
+                    elif stream_name == "stderr":
+                        partial_stderr.append(data)
+                    continue
+
                 if msg_type == "tool_call":
                     tool_name = str(msg.get("name", ""))
                     args = msg.get("args", ())
                     kwargs = msg.get("kwargs", {})
+                    # MCP tool actions happen outside the sandbox and are NOT
+                    # subject to the sandbox timeout (§V.2): we do not deduct
+                    # tool execution duration from `remaining_time`.
                     self._handle_tool_call(tool_name, args, kwargs)
                     continue
 
@@ -436,12 +521,47 @@ class SandboxWorker:
         except (EOFError, BrokenPipeError) as exc:
             self.stop()
             return ExecutionResult(
+                stdout="".join(partial_stdout),
+                stderr="".join(partial_stderr),
                 error=(
                     "RuntimeError: Sandbox worker process terminated "
                     f"unexpectedly ({type(exc).__name__})."
                 ),
                 traceback=None,
             )
+
+    def _handle_timeout(
+        self,
+        max_time: float,
+        partial_stdout: str,
+        partial_stderr: str,
+    ) -> ExecutionResult:
+        """Kill the runaway child worker, relaunch it, and return feedback."""
+        if self._process is not None and self._process.is_alive():
+            self._process.kill()
+            self._process.join(timeout=1.0)
+        self.restart()
+
+        timeout_label = (
+            f"{int(max_time)}s"
+            if max_time.is_integer()
+            else f"{max_time:.2f}s"
+        )
+        notice = (
+            f"TimeoutError: Execution exceeded the maximum allowed time of "
+            f"{timeout_label} (output is partial). The sandbox worker process "
+            f"was terminated and relaunched; all previously defined variables "
+            f"and in-memory state were lost."
+        )
+        return ExecutionResult(
+            stdout=partial_stdout,
+            stderr=partial_stderr,
+            error=notice,
+            traceback=None,
+            final_answer_called=False,
+            final_answer_value=None,
+            timed_out=True,
+        )
 
     def _handle_tool_call(
         self,
