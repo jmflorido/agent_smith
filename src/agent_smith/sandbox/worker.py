@@ -1,3 +1,4 @@
+import builtins
 import io
 import multiprocessing
 import traceback
@@ -8,6 +9,11 @@ from multiprocessing.process import BaseProcess
 from typing import Any, Callable, Dict, Optional
 
 from src.agent_smith.models.sandbox_config import SandboxConfig
+from src.agent_smith.sandbox.imports_guard import (
+    make_safe_getattr,
+    make_safe_import,
+    validate_imports_ast,
+)
 
 
 @dataclass(frozen=True)
@@ -116,7 +122,15 @@ def _worker_loop(
         * `{"type": "control_exception", "exc_type": str, "code": Any,
             "stdout": str, "stderr": str}`
     """
-    _ = SandboxConfig.model_validate(config_data)
+    config = SandboxConfig.model_validate(config_data)
+    safe_import = make_safe_import(config.authorized_imports)
+    safe_getattr = make_safe_getattr()
+
+    def _build_safe_builtins() -> Dict[str, Any]:
+        safe_b = dict(builtins.__dict__)
+        safe_b["__import__"] = safe_import
+        safe_b["getattr"] = safe_getattr
+        return safe_b
 
     def _final_answer(answer: Any = "") -> None:
         raise _FinalAnswerSignal(answer)
@@ -126,6 +140,7 @@ def _worker_loop(
     def _init_namespace(current_tools: list[str]) -> None:
         namespace.clear()
         namespace["__name__"] = "__sandbox__"
+        namespace["__builtins__"] = _build_safe_builtins()
         for name in current_tools:
             namespace[name] = _make_tool_proxy(conn, name)
         namespace["final_answer"] = _final_answer
@@ -169,6 +184,7 @@ def _worker_loop(
                 stderr_buf = io.StringIO()
 
                 # Ensure built-in sandbox constructs cannot stay overwritten
+                namespace["__builtins__"] = _build_safe_builtins()
                 namespace["final_answer"] = _final_answer
 
                 try:
@@ -176,7 +192,10 @@ def _worker_loop(
                         redirect_stdout(stdout_buf),
                         redirect_stderr(stderr_buf),
                     ):
-                        compiled = compile(code, "<sandbox>", "exec")
+                        tree = validate_imports_ast(
+                            code, config.authorized_imports
+                        )
+                        compiled = compile(tree, "<sandbox>", "exec")
                         exec(compiled, namespace, namespace)
                 except _FinalAnswerSignal as sig:
                     conn.send(

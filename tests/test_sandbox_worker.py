@@ -41,7 +41,8 @@ class TestSandboxWorkerPersistentNamespace:
 
     def test_stdout_stderr_and_traceback_capture(self) -> None:
         """Verify stdout, stderr, and formatted traceback capture."""
-        with SandboxWorker() as worker:
+        config = SandboxConfig(authorized_imports=["sys"])
+        with SandboxWorker(config=config) as worker:
             res_io = worker.execute(
                 "import sys\n"
                 "print('hello stdout')\n"
