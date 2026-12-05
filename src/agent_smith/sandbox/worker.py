@@ -218,7 +218,7 @@ def _worker_loop(
         while True:
             try:
                 msg = conn.recv()
-            except EOFError:
+            except (EOFError, KeyboardInterrupt):
                 break
 
             if not isinstance(msg, dict):
@@ -288,22 +288,36 @@ def _worker_loop(
                             "stderr": stderr_buf.getvalue(),
                         }
                     )
-                except KeyboardInterrupt:
+                except KeyboardInterrupt as exc:
+                    safe_args = tuple(
+                        arg
+                        if isinstance(arg, (str, int, float, bool, type(None)))
+                        else str(arg)
+                        for arg in exc.args
+                    )
                     conn.send(
                         {
                             "type": "control_exception",
                             "exc_type": "KeyboardInterrupt",
+                            "args": safe_args,
                             "code": None,
                             "stdout": stdout_buf.getvalue(),
                             "stderr": stderr_buf.getvalue(),
                         }
                     )
                 except SystemExit as exc:
+                    raw_code = exc.code
+                    safe_code: Any = (
+                        raw_code
+                        if isinstance(raw_code, (int, str, type(None)))
+                        else str(raw_code)
+                    )
                     conn.send(
                         {
                             "type": "control_exception",
                             "exc_type": "SystemExit",
-                            "code": exc.code,
+                            "args": (),
+                            "code": safe_code,
                             "stdout": stdout_buf.getvalue(),
                             "stderr": stderr_buf.getvalue(),
                         }
@@ -576,7 +590,13 @@ class SandboxWorker:
                 if msg_type == "control_exception":
                     exc_type = msg.get("exc_type")
                     if exc_type == "KeyboardInterrupt":
-                        raise KeyboardInterrupt()
+                        raw_args = msg.get("args", ())
+                        exc_args = (
+                            tuple(raw_args)
+                            if isinstance(raw_args, (tuple, list))
+                            else ()
+                        )
+                        raise KeyboardInterrupt(*exc_args)
                     if exc_type == "SystemExit":
                         raise SystemExit(msg.get("code"))
 
@@ -600,6 +620,12 @@ class SandboxWorker:
                     )
                 )
 
+        except KeyboardInterrupt:
+            self.stop()
+            raise
+        except SystemExit:
+            self.stop()
+            raise
         except (EOFError, BrokenPipeError):
             exitcode = (
                 self._process.exitcode if self._process is not None else None
@@ -679,12 +705,17 @@ class SandboxWorker:
             result = tool_fn(*call_args, **call_kwargs)
             self._parent_conn.send({"status": "ok", "result": result})
         except KeyboardInterrupt:
-            self._parent_conn.send(
-                {
-                    "status": "error",
-                    "error": "Tool execution interrupted by KeyboardInterrupt",
-                }
-            )
+            try:
+                self._parent_conn.send(
+                    {
+                        "status": "error",
+                        "error": (
+                            "Tool execution interrupted by KeyboardInterrupt"
+                        ),
+                    }
+                )
+            except (BrokenPipeError, EOFError, OSError):
+                pass
             raise
         except SystemExit:
             raise
