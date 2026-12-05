@@ -73,6 +73,7 @@ FORBIDDEN_ATTRIBUTES = frozenset(
         "f_locals",
         "f_builtins",
         "f_code",
+        "__traceback__",
         "tb_frame",
         "tb_next",
     }
