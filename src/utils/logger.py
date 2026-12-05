@@ -3,7 +3,7 @@
 import logging
 import sys
 
-from src.utils.colors import Colors
+from utils.colors import Colors
 
 
 class _color_formatter(logging.Formatter):

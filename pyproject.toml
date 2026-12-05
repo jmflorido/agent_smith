@@ -11,12 +11,16 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICEN[CS]E*"]
 dependencies = [
+    "mcp[cli]>=2.3.0",
+    "openai>=3.60.0",
     "pre-commit>=4.7.0",
     "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "icecream>=2.3.0",
     "flake8>=7.0.0",
     "mypy>=1.9.0",
     "pytest>=8.0.0",
@@ -39,3 +43,16 @@ packages = [
     "src/agent_mbpp",
     "src/agent_swebench",
 ]
+
+[tool.mypy]
+mypy_path = "src"
+explicit_package_bases = true
+
+[tool.black]
+line-length = 79
+
+[tool.isort]
+profile = "black"
+line_length = 79
+src_paths = ["src", "tests"]
+
