@@ -16,6 +16,11 @@ from src.agent_smith.sandbox.builtins_guard import (
 )
 from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
 from src.agent_smith.sandbox.imports_guard import validate_imports_ast
+from src.agent_smith.sandbox.memory_guard import (
+    MemoryLimitGuard,
+    format_memory_limit_error,
+    validate_memory_ast,
+)
 from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
 
 
@@ -42,11 +47,16 @@ class ExecutionResult:
     final_answer_called: bool = False
     final_answer_value: Optional[str] = None
     timed_out: bool = False
+    memory_exceeded: bool = False
 
     @property
     def success(self) -> bool:
         """Return True if the code executed without raising an exception."""
-        return self.error is None and not self.timed_out
+        return (
+            self.error is None
+            and not self.timed_out
+            and not self.memory_exceeded
+        )
 
     @property
     def combined_output(self) -> str:
@@ -170,6 +180,8 @@ def _worker_loop(
     fs_guard.install()
     net_guard = NetworkAuditGuard()
     net_guard.install()
+    mem_guard = MemoryLimitGuard(config.max_memory_mb)
+    mem_guard.install()
 
     def _build_safe_builtins() -> Dict[str, Any]:
         return build_restricted_builtins(
@@ -242,8 +254,13 @@ def _worker_loop(
                             code, config.authorized_imports
                         )
                         validate_builtins_and_attributes_ast(tree)
+                        validate_memory_ast(tree, config.max_memory_mb)
                         compiled = compile(tree, "<sandbox>", "exec")
-                        with fs_guard.enforce(), net_guard.enforce():
+                        with (
+                            fs_guard.enforce(),
+                            net_guard.enforce(),
+                            mem_guard.enforce(),
+                        ):
                             exec(compiled, namespace, namespace)
                 except _FinalAnswerSignal as sig:
                     conn.send(
@@ -272,6 +289,22 @@ def _worker_loop(
                             "code": exc.code,
                             "stdout": stdout_buf.getvalue(),
                             "stderr": stderr_buf.getvalue(),
+                        }
+                    )
+                except MemoryError as exc:
+                    tb_str = traceback.format_exc()
+                    err_msg = format_memory_limit_error(
+                        config.max_memory_mb,
+                        detail=str(exc) if str(exc) else None,
+                    )
+                    conn.send(
+                        {
+                            "type": "result",
+                            "stdout": stdout_buf.getvalue(),
+                            "stderr": stderr_buf.getvalue(),
+                            "error": err_msg,
+                            "traceback": tb_str,
+                            "memory_exceeded": True,
                         }
                     )
                 except BaseException as exc:
@@ -503,6 +536,7 @@ class SandboxWorker:
                 if msg_type == "result":
                     err = msg.get("error")
                     tb = msg.get("traceback")
+                    mem_exc = bool(msg.get("memory_exceeded", False))
                     return ExecutionResult(
                         stdout=str(msg.get("stdout", "")),
                         stderr=str(msg.get("stderr", "")),
@@ -510,6 +544,7 @@ class SandboxWorker:
                         traceback=None if tb is None else str(tb),
                         final_answer_called=False,
                         final_answer_value=None,
+                        memory_exceeded=mem_exc,
                     )
 
                 return ExecutionResult(
@@ -518,16 +553,25 @@ class SandboxWorker:
                     )
                 )
 
-        except (EOFError, BrokenPipeError) as exc:
-            self.stop()
+        except (EOFError, BrokenPipeError):
+            exitcode = (
+                self._process.exitcode if self._process is not None else None
+            )
+            self.restart()
+            err_msg = format_memory_limit_error(
+                self.config.max_memory_mb,
+                detail=(
+                    f"worker process terminated abnormally "
+                    f"(exitcode={exitcode})"
+                ),
+                worker_restarted=True,
+            )
             return ExecutionResult(
                 stdout="".join(partial_stdout),
                 stderr="".join(partial_stderr),
-                error=(
-                    "RuntimeError: Sandbox worker process terminated "
-                    f"unexpectedly ({type(exc).__name__})."
-                ),
+                error=err_msg,
                 traceback=None,
+                memory_exceeded=True,
             )
 
     def _handle_timeout(
