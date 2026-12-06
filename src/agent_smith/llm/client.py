@@ -3,7 +3,6 @@ import os
 import sys
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 
 # from dotenv import load_dotenv
 from icecream import ic
@@ -14,13 +13,12 @@ from openai import (
     OpenAI,
     RateLimitError,
 )
-from pydantic import ValidationError
 
 from agent_smith.models.llm_errors import LLMError
 from agent_smith.models.llm_provider import Config, LLMProvider
-# from agent_smith.models.llm_response import LLMResponse
 from agent_smith.models.step_metrics import StepMetrics
-from utils.constants import MODELS_PATH, SYSTEM_PROMPT
+from utils.constants import Constants
+from utils.files_utils import FilesUtils, FileUtilsError
 from utils.logger import setup_logging
 
 logger = logging.getLogger()
@@ -49,10 +47,11 @@ class LLM:
             OSError: If the providers file cannot be read.
             pydantic.ValidationError: If the providers file is not valid.
         """
+        self._files = FilesUtils()
         try:
             self.providers = self._load_providers()
         except LLMError as e:
-            print(e)
+            logger.error("%s", e)
             sys.exit(1)
         self.timeout = timeout
         self.max_retries = max_retries
@@ -64,32 +63,24 @@ class LLM:
             list[LLMProvider]: Providers in the order they will be tried.
 
         Raises:
-            OSError: If the file cannot be read.
-            pydantic.ValidationError: If the content is not valid.
+            LLMError: If the file cannot be read or is not valid JSON/schema.
         """
         try:
-            with open(MODELS_PATH) as mp:
-                data = mp.read()
-            providers = Config.model_validate_json(data).providers
-        except FileNotFoundError as e:
-            logger.error(f"The {MODELS_PATH} config file was not found!.")
-            raise LLMError(e)
-            # return []
-        except PermissionError as e:
-            logger.error(
-                f"The {MODELS_PATH} config file cannot be read!. "
-                "Please, check file permissions!."
+            config = self._files.load_model(
+                Constants.MODELS_PATH,
+                Config,
+                alt_name="LLM providers config",
+                raise_on_error=True,
             )
-            raise LLMError(e)
-            # return []
-        except ValidationError as e:
-            logger.error(
-                f"The {MODELS_PATH} config file is corrupted. "
-                "Please, check the json format."
-            )
-            raise LLMError(e)
+        except FileUtilsError as e:
+            raise LLMError(str(e)) from e
 
-        return providers
+        if config is None:
+            raise LLMError(
+                f"Could not load providers from '{Constants.MODELS_PATH}'."
+            )
+
+        return config.providers
 
     def _create_client(
         self,
@@ -115,17 +106,19 @@ class LLM:
     def _update_models(self) -> None:
         """Save the current providers to the file at `MODELS_PATH`.
 
-        Persists runtime state such as `cooling_until` between runs. The
-        data is written to a temporary file that then replaces the
-        original, so an interrupted write leaves the original intact.
+        Persists runtime state such as `cooling_until` between runs using an
+        atomic write via `FilesUtils.write_results`.
 
         Raises:
-            OSError: If the file cannot be written or replaced.
+            FileUtilsError: If the file cannot be written or replaced.
         """
-        data = Config(providers=self.providers).model_dump_json(indent=4)
-        tmp = Path(MODELS_PATH).with_suffix(".tmp")
-        tmp.write_text(data)
-        tmp.replace(MODELS_PATH)
+        self._files.write_results(
+            Config(providers=self.providers),
+            Constants.MODELS_PATH,
+            indent=4,
+            atomic=True,
+            raise_on_error=True,
+        )
 
     def generate(
         self,
@@ -162,7 +155,8 @@ class LLM:
         retries = 0
         if not self.providers:
             raise LLMError(
-                f"There is a problem with suppliers in the {MODELS_PATH} file"
+                "There is a problem with suppliers in the "
+                f"{Constants.MODELS_PATH} file"
             )
         for llm in self.providers:
             api_key = os.getenv(llm.api_key_env)
@@ -182,8 +176,10 @@ class LLM:
             else:
                 llm.cooling_until = None
             try:
-                print(
-                    f"\nUsing model: {llm.model} from {llm.provider} provider."
+                logger.info(
+                    "Using model: %s from %s provider.",
+                    llm.model,
+                    llm.provider,
                 )
                 start_time = time.perf_counter()
 
@@ -199,7 +195,7 @@ class LLM:
                     messages=[
                         {
                             "role": "developer",
-                            "content": SYSTEM_PROMPT,
+                            "content": Constants.SYSTEM_PROMPT,
                         },
                         {"role": "user", "content": input_msg},
                     ],
@@ -248,7 +244,10 @@ class LLM:
             )
 
             if not llm_out_msg or response.usage is None:
-                print(f"[{llm.provider}] Incomplete response. Trying next...")
+                logger.warning(
+                    "[%s] Incomplete response. Trying next...",
+                    llm.provider,
+                )
                 retries += 1
                 continue
 
