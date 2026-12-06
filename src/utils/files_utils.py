@@ -6,19 +6,11 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from utils.constants import Constants
+
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
-
-ALLOWED_OUTPUT_EXTS: tuple[str, ...] = (
-    ".json",
-    ".txt",
-    ".md",
-    ".log",
-    ".py",
-    ".diff",
-    ".patch",
-)
 
 
 class FileUtilsError(ValueError):
@@ -205,52 +197,69 @@ class FilesUtils:
         self,
         results: Any,
         output_path: str | Path,
+        indent: int = 2,
+        atomic: bool = False,
+        raise_on_error: bool = False,
     ) -> None:
         """Write Pydantic models, JSON structures, or text results to a file.
 
         Args:
             results: Data, Pydantic model, or text string to serialize.
             output_path: Destination path for the output file.
+            indent: JSON indentation level (default: 2).
+            atomic: If True, write to a temporary file and atomically replace
+                the destination so interrupted writes keep the original intact.
+            raise_on_error: If True, raise `FileUtilsError` on failure.
         """
         try:
-            output = self.get_secure_output_path(output_path)
+            output = self.get_secure_output_path(
+                output_path, raise_on_error=raise_on_error
+            )
             if not output:
                 return
 
             ext = output.suffix.lower()
             if isinstance(results, str) and ext != ".json":
-                with open(output, "w", encoding="utf-8") as f:
-                    f.write(results)
-                return
-
-            if isinstance(results, BaseModel):
-                data: Any = results.model_dump(mode="json")
-            elif isinstance(results, list):
-                data = [
-                    (
-                        item.model_dump(mode="json")
-                        if isinstance(item, BaseModel)
-                        else item
-                    )
-                    for item in results
-                ]
-            elif isinstance(results, dict):
-                data = {
-                    k: (
-                        v.model_dump(mode="json")
-                        if isinstance(v, BaseModel)
-                        else v
-                    )
-                    for k, v in results.items()
-                }
+                content = results
             else:
-                data = results
+                if isinstance(results, BaseModel):
+                    data: Any = results.model_dump(mode="json")
+                elif isinstance(results, list):
+                    data = [
+                        (
+                            item.model_dump(mode="json")
+                            if isinstance(item, BaseModel)
+                            else item
+                        )
+                        for item in results
+                    ]
+                elif isinstance(results, dict):
+                    data = {
+                        k: (
+                            v.model_dump(mode="json")
+                            if isinstance(v, BaseModel)
+                            else v
+                        )
+                        for k, v in results.items()
+                    }
+                else:
+                    data = results
 
-            json_str = json.dumps(data, indent=2, ensure_ascii=False)
-            with open(output, "w", encoding="utf-8") as f:
-                f.write(json_str)
-                f.write("\n")
+                content = (
+                    json.dumps(data, indent=indent, ensure_ascii=False) + "\n"
+                )
 
+            if atomic:
+                tmp_path = output.with_suffix(f"{output.suffix}.tmp")
+                with open(tmp_path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                tmp_path.replace(output)
+            else:
+                with open(output, "w", encoding="utf-8") as f:
+                    f.write(content)
+
+        except FileUtilsError:
+            raise
         except (
             FileNotFoundError,
             FileExistsError,
@@ -259,25 +268,27 @@ class FilesUtils:
             OSError,
             TypeError,
         ) as e:
-            logger.error(
-                "Error: Something is wrong with the file %s, '%s', "
-                "please, check and try again",
-                output_path,
-                getattr(e, "strerror", str(e)),
+            self._handle_error(
+                f"Could not write file '{output_path}': "
+                f"{getattr(e, 'strerror', str(e))}",
+                raise_on_error,
+                cause=e,
             )
 
     def get_secure_output_path(
         self,
         path: str | Path,
+        raise_on_error: bool = False,
     ) -> Path | None:
         """Validate and resolve an output path.
 
         Args:
             path: Relative or absolute path for the intended output file.
+            raise_on_error: If True, raise `FileUtilsError` if invalid.
 
         Returns:
             Resolved Path object pointing to the output destination, or
-            None if invalid.
+            None if invalid (when `raise_on_error` is False).
         """
         try:
             root_path = Path(".").resolve()
@@ -302,16 +313,21 @@ class FilesUtils:
             output_dir = final_path.parent
             output_dir.mkdir(parents=True, exist_ok=True)
 
-            if final_path.suffix.lower() not in ALLOWED_OUTPUT_EXTS:
-                logger.error(
+            if final_path.suffix.lower() not in Constants.ALLOWED_OUTPUT_EXTS:
+                self._handle_error(
                     "The output file does not have a supported extension "
-                    "%s. Please, check it and try again: %r",
-                    ALLOWED_OUTPUT_EXTS,
-                    str(path),
+                    f"{Constants.ALLOWED_OUTPUT_EXTS}: '{path}'",
+                    raise_on_error,
                 )
                 return None
 
             return final_path
+        except FileUtilsError:
+            raise
         except Exception as e:
-            logger.error("Invalid output path %r: %s", str(path), e)
+            self._handle_error(
+                f"Invalid output path '{path}': {e}",
+                raise_on_error,
+                cause=e,
+            )
             return None
