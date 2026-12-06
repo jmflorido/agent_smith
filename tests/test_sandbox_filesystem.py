@@ -1,8 +1,8 @@
 import os
 from pathlib import Path
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxFilesystemGuard:
@@ -108,8 +108,7 @@ class TestSandboxFilesystemGuard:
         with SandboxWorker(config=config) as worker:
             # `io.open` bypasses builtins['open'] wrapper, hitting audit hook
             res_io_open = worker.execute(
-                "import io\n"
-                f"io.open({str(forbidden_file)!r}, 'r')\n"
+                "import io\n" f"io.open({str(forbidden_file)!r}, 'r')\n"
             )
             assert res_io_open.success is False
             assert res_io_open.error is not None
@@ -118,8 +117,7 @@ class TestSandboxFilesystemGuard:
 
             # `os.listdir` outside allowed_directories blocked by audit hook
             res_listdir = worker.execute(
-                "import os\n"
-                f"os.listdir({str(forbidden_dir)!r})\n"
+                "import os\n" f"os.listdir({str(forbidden_dir)!r})\n"
             )
             assert res_listdir.success is False
             assert res_listdir.error is not None
@@ -127,8 +125,7 @@ class TestSandboxFilesystemGuard:
 
             # `os.remove` outside allowed_directories blocked by audit hook
             res_remove = worker.execute(
-                "import os\n"
-                f"os.remove({str(forbidden_file)!r})\n"
+                "import os\n" f"os.remove({str(forbidden_file)!r})\n"
             )
             assert res_remove.success is False
             assert res_remove.error is not None

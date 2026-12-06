@@ -2,7 +2,7 @@ import sys
 from contextlib import contextmanager
 from typing import Any, Iterator, Tuple
 
-from src.agent_smith.sandbox.builtins_guard import SandboxSecurityError
+from agent_smith.sandbox.builtins_guard import SandboxSecurityError
 
 # Prefix families of CPython audit events associated with networking.
 _NETWORK_EVENT_PREFIXES = (

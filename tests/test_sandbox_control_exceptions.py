@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxControlExceptionPropagation:

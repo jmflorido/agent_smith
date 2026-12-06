@@ -1,3 +1,4 @@
+import encodings.idna  # noqa: F401
 import io
 import multiprocessing
 import time
@@ -8,26 +9,25 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from typing import Any, Callable, Dict, Optional
 
-import encodings.idna  # noqa: F401
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.builtins_guard import (
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.builtins_guard import (
     build_restricted_builtins,
     validate_builtins_and_attributes_ast,
 )
-from src.agent_smith.sandbox.feedback import (
+from agent_smith.sandbox.feedback import (
     DEFAULT_MAX_OUTPUT_CHARS,
     format_empty_execution_feedback,
     format_timeout_feedback,
     truncate_output,
 )
-from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
-from src.agent_smith.sandbox.imports_guard import validate_imports_ast
-from src.agent_smith.sandbox.memory_guard import (
+from agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
+from agent_smith.sandbox.imports_guard import validate_imports_ast
+from agent_smith.sandbox.memory_guard import (
     MemoryLimitGuard,
     format_memory_limit_error,
     validate_memory_ast,
 )
-from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
+from agent_smith.sandbox.network_guard import NetworkAuditGuard
 
 # Reserved built-in sandbox construct name (§V.2.2). Never provided by MCP.
 FINAL_ANSWER_NAME = "final_answer"
@@ -311,9 +311,13 @@ def _worker_loop(
                     )
                 except KeyboardInterrupt as exc:
                     safe_args = tuple(
-                        arg
-                        if isinstance(arg, (str, int, float, bool, type(None)))
-                        else str(arg)
+                        (
+                            arg
+                            if isinstance(
+                                arg, (str, int, float, bool, type(None))
+                            )
+                            else str(arg)
+                        )
                         for arg in exc.args
                     )
                     conn.send(

@@ -3,7 +3,7 @@ import sys
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Sequence, Tuple
 
-from src.agent_smith.sandbox.builtins_guard import (
+from agent_smith.sandbox.builtins_guard import (
     SandboxSecurityError,
     is_path_allowed,
 )

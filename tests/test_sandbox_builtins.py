@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxRestrictedBuiltinsAndAttributes:
@@ -53,10 +53,7 @@ class TestSandboxRestrictedBuiltinsAndAttributes:
             assert builtin_name in res_direct.error
 
             # Aliased call blocked at runtime by stub builtin
-            res_alias = worker.execute(
-                f"fn = {builtin_name}\n"
-                "fn()\n"
-            )
+            res_alias = worker.execute(f"fn = {builtin_name}\n" "fn()\n")
             assert res_alias.success is False
             assert res_alias.error is not None
             assert "SandboxSecurityError" in res_alias.error
@@ -111,8 +108,7 @@ class TestSandboxRestrictedBuiltinsAndAttributes:
                 half = len(attr_name) // 2
                 part1, part2 = attr_name[:half], attr_name[half:]
                 res = worker.execute(
-                    f"name = '{part1}' + '{part2}'\n"
-                    "getattr((), name)\n"
+                    f"name = '{part1}' + '{part2}'\n" "getattr((), name)\n"
                 )
                 assert res.success is False, f"Expected block for {attr_name}"
                 assert res.error is not None
@@ -128,9 +124,7 @@ class TestSandboxRestrictedBuiltinsAndAttributes:
             assert "SandboxSecurityError" in res_set.error
 
             res_del = worker.execute(
-                "class A: pass\n"
-                "a = A()\n"
-                "delattr(a, '__di' + 'ct__')\n"
+                "class A: pass\n" "a = A()\n" "delattr(a, '__di' + 'ct__')\n"
             )
             assert res_del.success is False
             assert res_del.error is not None

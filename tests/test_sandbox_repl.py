@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from src.agent_smith.sandbox.__main__ import build_parser, run_sandbox_cli
-from src.agent_smith.sandbox.repl import SandboxREPL
+from agent_smith.sandbox.__main__ import build_parser, run_sandbox_cli
+from agent_smith.sandbox.repl import SandboxREPL
 
 
 class TestSandboxREPL:
@@ -138,23 +138,24 @@ class TestSandboxREPL:
         self,
         argv: list[str],
         expected_marker: str,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """All five example CLI commands from subject.md §V.2.1 work."""
         in_buf = io.StringIO("x = 3\nprint(x * 4)\nexit\n")
         out_buf = io.StringIO()
         err_buf = io.StringIO()
 
-        exit_code = run_sandbox_cli(
-            argv=argv,
-            input_stream=in_buf,
-            output_stream=out_buf,
-            error_stream=err_buf,
-        )
+        with caplog.at_level("INFO"):
+            exit_code = run_sandbox_cli(
+                argv=argv,
+                input_stream=in_buf,
+                output_stream=out_buf,
+                error_stream=err_buf,
+            )
         assert exit_code == 0
         assert err_buf.getvalue() == ""
-        out_text = out_buf.getvalue()
-        assert expected_marker in out_text
-        assert "12" in out_text
+        assert expected_marker in caplog.text
+        assert "12" in out_buf.getvalue()
 
     def test_cli_mutually_exclusive_mcp_flags_rejected(self) -> None:
         """Passing both `--mcp-stdio` and `--mcp-server` fails parsing."""
@@ -170,9 +171,9 @@ class TestSandboxREPL:
             )
 
     def test_cli_entrypoint_end_to_end_subprocess(self) -> None:
-        """Running `python -m src.agent_smith.sandbox` via stdin works."""
+        """Running `python -m agent_smith.sandbox` via stdin works."""
         proc = subprocess.run(
-            [sys.executable, "-m", "src.agent_smith.sandbox"],
+            [sys.executable, "-m", "agent_smith.sandbox"],
             input="v = 21\nprint(v * 2)\nexit\n",
             text=True,
             capture_output=True,
@@ -180,5 +181,5 @@ class TestSandboxREPL:
             check=False,
         )
         assert proc.returncode == 0
-        assert "Sandbox configuration applied (defaults)" in proc.stdout
+        assert "Sandbox configuration applied (defaults)" in proc.stderr
         assert "42" in proc.stdout

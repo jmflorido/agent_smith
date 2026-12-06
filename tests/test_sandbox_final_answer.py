@@ -1,4 +1,4 @@
-from src.agent_smith.sandbox.worker import FINAL_ANSWER_NAME, SandboxWorker
+from agent_smith.sandbox.worker import FINAL_ANSWER_NAME, SandboxWorker
 
 
 class TestSandboxFinalAnswerBuiltin:

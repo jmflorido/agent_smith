@@ -1,12 +1,12 @@
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.imports_guard import (
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.imports_guard import (
     SandboxImportError,
     is_module_authorized,
     validate_imports_ast,
 )
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxImportsAllowlist:
@@ -75,8 +75,7 @@ class TestSandboxImportsAllowlist:
         """Concatenated string passed to `__import__` is caught at runtime."""
         with SandboxWorker() as worker:
             res = worker.execute(
-                "mod_name = 'o' + 's'\n"
-                "__import__(mod_name)\n"
+                "mod_name = 'o' + 's'\n" "__import__(mod_name)\n"
             )
             assert res.success is False
             assert res.error is not None
@@ -130,8 +129,7 @@ class TestSandboxImportsAllowlist:
 
             # Normal getattr usage on user objects still works
             res_valid = worker.execute(
-                "import math\n"
-                "print(getattr(math, 'pi') > 3.14)\n"
+                "import math\n" "print(getattr(math, 'pi') > 3.14)\n"
             )
             assert res_valid.success is True
             assert res_valid.stdout.strip() == "True"

@@ -1,7 +1,7 @@
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
 
 
 class TestSandboxWorkerPersistentNamespace:
@@ -33,8 +33,7 @@ class TestSandboxWorkerPersistentNamespace:
             assert res1.success is True
 
             res2 = worker.execute(
-                "count = add_item(int(math.sqrt(9)))\n"
-                "print(items, count)"
+                "count = add_item(int(math.sqrt(9)))\n" "print(items, count)"
             )
             assert res2.success is True
             assert res2.stdout.strip() == "[1, 2, 3] 3"

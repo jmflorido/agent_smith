@@ -1,5 +1,5 @@
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxMemoryLimit:

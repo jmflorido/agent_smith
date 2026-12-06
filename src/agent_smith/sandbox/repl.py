@@ -3,9 +3,9 @@ import codeop
 import sys
 from typing import Any, Callable, Dict, Optional, TextIO
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
-from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
+from agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
 
 EXIT_COMMANDS = frozenset({"exit", "exit()", "quit", "quit()"})
 
@@ -150,9 +150,7 @@ class SandboxREPL:
             self._err.flush()
 
         if result.final_answer_called:
-            self._out.write(
-                f"[final_answer] {result.final_answer_value}\n"
-            )
+            self._out.write(f"[final_answer] {result.final_answer_value}\n")
             self._out.flush()
             return
 

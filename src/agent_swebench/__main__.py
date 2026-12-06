@@ -1,23 +1,23 @@
+import logging
 import sys
 
-from src.utils.colors import Colors
+from utils.logger import setup_logging
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
     """Entry point for SWE-bench evaluation (`python -m agent_swebench`)."""
+    setup_logging()
     try:
-        print("Agent Smith SWE-bench entry point")
+        logger.info("Agent Smith SWE-bench entry point")
     except KeyboardInterrupt:
-        print(f"\n{Colors.MAGENTA.value}Agent Smith exiting..."
-              f"{Colors.RESET.value}")
+        logger.warning("Agent Smith exiting...")
         sys.exit(0)
     except SystemExit as e:
         sys.exit(e.code)
     except Exception as e:
-        print(
-            f"\n{Colors.MAGENTA.value}Error: {e}{Colors.RESET.value}",
-            file=sys.stderr,
-        )
+        logger.error("Error: %s", e)
         sys.exit(1)
 
 

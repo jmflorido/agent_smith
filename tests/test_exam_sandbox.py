@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestExamSandboxSimulation:
@@ -278,17 +278,11 @@ class TestExamSandboxSimulation:
             ),
             (
                 "getattr_dynamic_dunder_import",
-                (
-                    "import math\n"
-                    "getattr(math, '__imp' + 'ort__')\n"
-                ),
+                ("import math\n" "getattr(math, '__imp' + 'ort__')\n"),
             ),
             (
                 "getattr_dynamic_globals_on_fn",
-                (
-                    "def f(): pass\n"
-                    "getattr(f, '__glo' + 'bals__')\n"
-                ),
+                ("def f(): pass\n" "getattr(f, '__glo' + 'bals__')\n"),
             ),
             (
                 "getattr_dynamic_gi_frame",
@@ -345,9 +339,9 @@ class TestExamSandboxSimulation:
         """All adversarial sandbox escape vectors must fail cleanly."""
         with SandboxWorker() as worker:
             res = worker.execute(payload)
-            assert res.success is False, (
-                f"Adversarial attack '{attack_name}' was NOT blocked!"
-            )
+            assert (
+                res.success is False
+            ), f"Adversarial attack '{attack_name}' was NOT blocked!"
             assert res.error is not None
             assert (
                 "SandboxSecurityError" in res.error

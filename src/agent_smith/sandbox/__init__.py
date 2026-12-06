@@ -1,4 +1,4 @@
-from src.agent_smith.sandbox.builtins_guard import (
+from agent_smith.sandbox.builtins_guard import (
     FORBIDDEN_ATTRIBUTES,
     FORBIDDEN_BUILTINS,
     SandboxSecurityError,
@@ -7,11 +7,11 @@ from src.agent_smith.sandbox.builtins_guard import (
     make_restricted_open,
     validate_builtins_and_attributes_ast,
 )
-from src.agent_smith.sandbox.config_loader import (
+from agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
 )
-from src.agent_smith.sandbox.feedback import (
+from agent_smith.sandbox.feedback import (
     DEFAULT_MAX_OUTPUT_CHARS,
     format_empty_execution_feedback,
     format_malformed_code_feedback,
@@ -21,23 +21,23 @@ from src.agent_smith.sandbox.feedback import (
     format_timeout_feedback,
     truncate_output,
 )
-from src.agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
-from src.agent_smith.sandbox.imports_guard import (
+from agent_smith.sandbox.filesystem_guard import FilesystemAuditGuard
+from agent_smith.sandbox.imports_guard import (
     SandboxImportError,
     is_module_authorized,
     make_safe_getattr,
     make_safe_import,
     validate_imports_ast,
 )
-from src.agent_smith.sandbox.memory_guard import (
+from agent_smith.sandbox.memory_guard import (
     MemoryLimitGuard,
     apply_process_memory_rlimit,
     format_memory_limit_error,
     validate_memory_ast,
 )
-from src.agent_smith.sandbox.network_guard import NetworkAuditGuard
-from src.agent_smith.sandbox.repl import EXIT_COMMANDS, SandboxREPL
-from src.agent_smith.sandbox.worker import (
+from agent_smith.sandbox.network_guard import NetworkAuditGuard
+from agent_smith.sandbox.repl import EXIT_COMMANDS, SandboxREPL
+from agent_smith.sandbox.worker import (
     FINAL_ANSWER_NAME,
     ExecutionResult,
     SandboxWorker,

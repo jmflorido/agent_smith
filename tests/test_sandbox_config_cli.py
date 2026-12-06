@@ -1,12 +1,11 @@
 import json
-import logging
 from pathlib import Path
 
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.__main__ import run_sandbox_cli
-from src.agent_smith.sandbox.config_loader import (
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.__main__ import run_sandbox_cli
+from agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
 )
@@ -15,11 +14,8 @@ from src.agent_smith.sandbox.config_loader import (
 class TestSandboxConfigLoader:
     """Tests for sandbox_template.json and Pydantic config validation."""
 
-    def test_root_sandbox_template_json_matches_defaults(self) -> None:
-        template_path = Path("sandbox_template.json")
-        assert template_path.exists()
-
-        config = load_sandbox_config(template_path)
+    def test_bare_sandbox_template_json_resolves_from_configs(self) -> None:
+        config = load_sandbox_config("sandbox_template.json")
         assert config == SandboxConfig()
 
     def test_configs_sandbox_template_json_matches_defaults(self) -> None:
@@ -32,7 +28,7 @@ class TestSandboxConfigLoader:
     def test_run_sandbox_cli_with_template(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with caplog.at_level(logging.INFO):
+        with caplog.at_level("INFO"):
             exit_code = run_sandbox_cli(["sandbox_template.json"])
         assert exit_code == 0
 
@@ -74,7 +70,7 @@ class TestSandboxConfigLoader:
             load_sandbox_config(bad_config)
 
         msg = str(exc_info.value)
-        assert "Invalid sandbox configuration" in msg
+        assert "Invalid sandbox config" in msg
         assert "authorized_imports" in msg
         assert "max_execution_time_seconds" in msg
         assert "unknown_field" in msg

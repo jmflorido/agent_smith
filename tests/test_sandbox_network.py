@@ -1,7 +1,7 @@
 import pytest
 
-from src.agent_smith.models.sandbox_config import SandboxConfig
-from src.agent_smith.sandbox.worker import SandboxWorker
+from agent_smith.models.sandbox_config import SandboxConfig
+from agent_smith.sandbox.worker import SandboxWorker
 
 
 class TestSandboxNetworkGuard:
@@ -29,18 +29,15 @@ class TestSandboxNetworkGuard:
                 "socket.__new__",
             ),
             (
-                "import socket\n"
-                "socket.getaddrinfo('example.com', 80)\n",
+                "import socket\n" "socket.getaddrinfo('example.com', 80)\n",
                 "socket.getaddrinfo",
             ),
             (
-                "import socket\n"
-                "socket.gethostbyname('localhost')\n",
+                "import socket\n" "socket.gethostbyname('localhost')\n",
                 "socket.gethostbyname",
             ),
             (
-                "import socket\n"
-                "socket.gethostname()\n",
+                "import socket\n" "socket.gethostname()\n",
                 "socket.gethostname",
             ),
             (
@@ -124,8 +121,7 @@ class TestSandboxNetworkGuard:
         ) as worker:
             # 1. Direct network call from LLM code in child fails
             res_net = worker.execute(
-                "import socket\n"
-                "socket.getaddrinfo('localhost', 80)\n"
+                "import socket\n" "socket.getaddrinfo('localhost', 80)\n"
             )
             assert res_net.success is False
             assert res_net.error is not None
@@ -134,8 +130,7 @@ class TestSandboxNetworkGuard:
             # 2. Tool call delegated via parent pipe succeeds in the very next
             # step (and within the same block after catching or before)
             res_tool = worker.execute(
-                "data = mcp_fetch('/testbed/status')\n"
-                "print(data)\n"
+                "data = mcp_fetch('/testbed/status')\n" "print(data)\n"
             )
             assert res_tool.success is True
             assert (

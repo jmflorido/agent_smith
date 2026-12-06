@@ -1,14 +1,17 @@
 import argparse
+import logging
 import sys
 from typing import Any, Callable, Dict, List, Optional, TextIO
 
-from src.agent_smith.sandbox.config_loader import (
+from agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
 )
-from src.agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
-from src.agent_smith.sandbox.repl import SandboxREPL
-from src.utils.colors import Colors
+from agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
+from agent_smith.sandbox.repl import SandboxREPL
+from utils.logger import setup_logging
+
+logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,6 +63,7 @@ def run_sandbox_cli(
     error_stream: Optional[TextIO] = None,
 ) -> int:
     """Parse CLI arguments, validate config, and launch interactive REPL."""
+    setup_logging()
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -69,35 +73,20 @@ def run_sandbox_cli(
     out = output_stream if output_stream is not None else sys.stdout
     err = error_stream if error_stream is not None else sys.stderr
 
-    print(
-        f"{Colors.GREEN.value}Sandbox configuration applied "
-        f"({source}):{Colors.RESET.value}",
-        file=out,
+    logger.info("Sandbox configuration applied (%s):", source)
+    logger.info(
+        "  Authorized imports: %d pattern(s)", len(config.authorized_imports)
     )
-    print(
-        f"  Authorized imports: {len(config.authorized_imports)} pattern(s)",
-        file=out,
+    logger.info(
+        "  Allowed directories: %s", ", ".join(config.allowed_directories)
     )
-    print(
-        f"  Allowed directories: {', '.join(config.allowed_directories)}",
-        file=out,
-    )
-    print(
-        f"  Max execution time: {config.max_execution_time_seconds}s",
-        file=out,
-    )
-    print(f"  Max memory: {config.max_memory_mb} MB", file=out)
+    logger.info("  Max execution time: %ds", config.max_execution_time_seconds)
+    logger.info("  Max memory: %d MB", config.max_memory_mb)
 
     if args.mcp_stdio:
-        print(
-            f"  MCP stdio target: {args.mcp_stdio}",
-            file=out,
-        )
+        logger.info("  MCP stdio target: %s", args.mcp_stdio)
     elif args.mcp_server:
-        print(
-            f"  MCP HTTP server: {args.mcp_server}",
-            file=out,
-        )
+        logger.info("  MCP HTTP server: %s", args.mcp_server)
 
     repl = SandboxREPL(
         config=config,
@@ -112,28 +101,20 @@ def run_sandbox_cli(
 
 def main() -> None:
     """Entry point for the sandbox CLI (`sandbox`)."""
+    setup_logging()
     try:
         exit_code = run_sandbox_cli()
         sys.exit(exit_code)
     except KeyboardInterrupt:
-        print(
-            f"\n{Colors.MAGENTA.value}Agent Smith exiting..."
-            f"{Colors.RESET.value}"
-        )
+        logger.warning("Agent Smith exiting...")
         sys.exit(0)
     except SandboxConfigError as e:
-        print(
-            f"{Colors.RED.value}Error: {e}{Colors.RESET.value}",
-            file=sys.stderr,
-        )
+        logger.error("Error: %s", e)
         sys.exit(1)
     except SystemExit as e:
         sys.exit(e.code)
     except Exception as e:
-        print(
-            f"\n{Colors.MAGENTA.value}Error: {e}{Colors.RESET.value}",
-            file=sys.stderr,
-        )
+        logger.error("Error: %s", e)
         sys.exit(1)
 
 

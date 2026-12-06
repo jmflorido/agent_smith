@@ -1,6 +1,6 @@
 import pytest
 
-from src.agent_smith.sandbox.feedback import (
+from agent_smith.sandbox.feedback import (
     format_empty_execution_feedback,
     format_malformed_code_feedback,
     format_no_code_block_feedback,
@@ -9,7 +9,7 @@ from src.agent_smith.sandbox.feedback import (
     format_timeout_feedback,
     truncate_output,
 )
-from src.agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
+from agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
 
 
 class TestSandboxOutputTruncationAndFeedback:

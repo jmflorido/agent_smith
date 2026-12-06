@@ -3,7 +3,7 @@ import builtins
 import os
 from typing import Any, Callable, Dict, Iterable, Optional, Sequence
 
-from src.agent_smith.sandbox.imports_guard import (
+from agent_smith.sandbox.imports_guard import (
     make_safe_getattr,
     make_safe_import,
 )

@@ -1,5 +1,13 @@
+import logging
+
+from utils.logger import setup_logging
+
+logger = logging.getLogger(__name__)
+
+
 def main() -> None:
-    print("Hello from agent-smith!")
+    setup_logging()
+    logger.info("Hello from agent-smith!")
 
 
 if __name__ == "__main__":
