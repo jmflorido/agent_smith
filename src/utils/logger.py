@@ -6,8 +6,16 @@ import sys
 from utils.colors import Colors
 
 
-class _color_formatter(logging.Formatter):
+class _ColorFormatter(logging.Formatter):
     """Custom logging formatter that applies ANSI color codes by log level."""
+
+    _styles = {
+        "DEBUG": Colors.GREY.value,
+        "INFO": Colors.RESET.value,
+        "WARNING": Colors.YELLOW.value,
+        "ERROR": Colors.RED.value,
+        "CRITICAL": Colors.RED_LIGHT.value + Colors.BOLD.value,
+    }
 
     def format(self, record: logging.LogRecord) -> str:
         """Format the specified log record with ANSI color codes.
@@ -18,13 +26,9 @@ class _color_formatter(logging.Formatter):
         Returns:
             Formatted log message string wrapped with ANSI color escape codes.
         """
-        start_style = {
-            "DEBUG": Colors.GREY.value,
-            "INFO": Colors.RESET.value,
-            "WARNING": Colors.YELLOW.value,
-            "ERROR": Colors.RED.value,
-            "CRITICAL": Colors.RED_LIGHT.value + Colors.BOLD.value,
-        }.get(record.levelname, Colors.RESET.value)
+        start_style = _ColorFormatter._styles.get(
+            record.levelname, Colors.RESET.value
+        )
         end_style = Colors.RESET.value
         return f"{start_style}{super().format(record)}{end_style}"
 
@@ -45,8 +49,10 @@ def setup_logging(show_log: bool = False) -> None:
 
     handler = logging.StreamHandler(sys.stderr)
     handler.setLevel(logging.DEBUG)
-    formatter = _color_formatter(
-        "%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%H:%M:%S"
+    formatter = _ColorFormatter(
+        "%(asctime)s [%(levelname)s] %(name)s: %(message)s - "
+        "%(funcName)s (%(lineno)d)",
+        datefmt="%H:%M:%S",
     )
     handler.setFormatter(formatter)
     logger.addHandler(handler)

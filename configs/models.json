@@ -4,15 +4,15 @@
             "sdk": "openai",
             "provider": "groq",
             "base_url": "https://api.groq.com/openai/v1",
-            "api_key_env": "GROQ_API_KEY",
+            "api_key_env": ["GROQ_API_KEY","GROQ_API_KEY_2"],
             "model": "openai/gpt-oss-120b",
             "extra_body": {"reasoning_effort": "low"}
         },
         {
             "sdk": "openai",
-            "provider": "groq_2",
+            "provider": "groq",
             "base_url": "https://api.groq.com/openai/v1",
-            "api_key_env": "GROQ_API_KEY_2",
+            "api_key_env": ["GROQ_API_KEY","GROQ_API_KEY_2"],
             "model": "openai/gpt-oss-20b",
             "extra_body": {"reasoning_effort": "low"}
         },
@@ -20,7 +20,7 @@
             "sdk": "openai",
             "provider": "google",
             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-            "api_key_env": "GEMINI_API_KEY",
+            "api_key_env": ["GEMINI_API_KEY"],
             "model": "gemini-3.5-flash-lite",
             "extra_body": {"reasoning_effort": "low"}
         },
@@ -28,7 +28,7 @@
             "sdk": "openai",
             "provider": "openrouter",
             "base_url": "https://openrouter.ai/api/v1",
-            "api_key_env": "OPENROUTER_API_KEY",
+            "api_key_env": ["OPENROUTER_API_KEY", "OPENROUTER_API_KEY_2"],
             "model": "nvidia/nemotron-3.5-super-vl:free",
             "extra_body": {"reasoning": {"enabled": false}}
         },
@@ -36,7 +36,7 @@
             "sdk": "openai",
             "provider": "openrouter_2",
             "base_url": "https://openrouter.ai/api/v1i",
-            "api_key_env": "OPENROUTER_API_KEY_2",
+            "api_key_env": ["OPENROUTER_API_KEY", "OPENROUTER_API_KEY_2"],
             "model": "baidu/ernie-5.5-flash-preview:free",
             "extra_body": {"reasoning_effort": "low"}
         }

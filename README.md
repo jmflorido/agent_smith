@@ -5,7 +5,7 @@
 
 The agent reads the API key of each LLM provider from an environment
 variable. The name of that variable is set by the `api_key_env` field of
-each provider in [`configs/llm_models.json`](configs/llm_models.json).
+each provider in [`configs/models.json`](configs/models.json).
 
 ### Expected variables
 
