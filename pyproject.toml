@@ -13,10 +13,14 @@ license-files = ["LICEN[CS]E*"]
 dependencies = [
     "pre-commit>=4.7.0",
     "pydantic>=2.14.4",
+    "mcp[cli]>=2.3.0",
+    "openai>=3.60.0",
+    "python-dotenv>=1.2.4",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "icecream>=2.3.0",
     "flake8>=7.0.0",
     "mypy>=1.9.0",
     "pytest>=8.0.0",
@@ -38,4 +42,28 @@ packages = [
     "src/agent_smith",
     "src/agent_mbpp",
     "src/agent_swebench",
+    "src/utils",
 ]
+
+[tool.mypy]
+mypy_path = "src"
+explicit_package_bases = true
+warn_return_any = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+exclude = ["moulinette"]
+
+[[tool.mypy.overrides]]
+module = "moulinette"
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.black]
+line-length = 79
+
+[tool.isort]
+profile = "black"
+line_length = 79
+src_paths = ["src", "tests"]
