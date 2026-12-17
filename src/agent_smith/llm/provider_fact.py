@@ -1,11 +1,12 @@
-import os
 import logging
+import os
 
 from icecream import ic
 
 from agent_smith.models.llm_errors import LLMError
 from agent_smith.models.provider_config import Config, ProviderConfig
 from agent_smith.models.provider_endpoint import ProviderEndpoint
+from pydantic import SecretStr
 from utils.constants import Constants
 from utils.files_utils import FilesUtils, FileUtilsError
 
@@ -13,17 +14,31 @@ logger = logging.getLogger(__name__)
 
 
 class ProviderFactory:
+    """Build the LLM endpoints from the providers config and CLI options."""
 
     def __init__(
         self,
         cli_model_name: str | None = None,
-            cli_provider_url: str | None = None) -> None:
+        cli_provider_url: str | None = None,
+    ) -> None:
+        """Store the CLI filters used to select providers.
+
+        Args:
+            cli_model_name (str | None, optional): Model requested from
+                the CLI. Defaults to None.
+            cli_provider_url (str | None, optional): Provider URL
+                requested from the CLI. Defaults to None.
+        """
 
         self._cli_model_name = cli_model_name
         self._cli_provider_url = cli_provider_url
 
     def _load_providers(self) -> None:
+        """Load and validate the providers config file.
 
+        Raises:
+            LLMError: If the file is missing, unreadable or invalid.
+        """
         try:
             config = FilesUtils().load_model(
                 Constants.MODELS_PATH,
@@ -41,7 +56,18 @@ class ProviderFactory:
         self._providers = config.providers
 
     def _get_providers(self) -> list[ProviderConfig]:
+        """Return the configured providers that match the CLI filters.
 
+        Without filters, all providers are returned. With a model name,
+        a provider URL or both, only the matching ones are kept.
+
+        Returns:
+            list[ProviderConfig]: Selected providers.
+
+        Raises:
+            LLMError: If the config cannot be loaded or no provider
+                matches the filters.
+        """
         self._load_providers()
 
         if not self._cli_model_name and not self._cli_provider_url:
@@ -77,7 +103,19 @@ class ProviderFactory:
         return select_providers
 
     def _get_endpoints(self) -> list[ProviderEndpoint]:
+        """Create one endpoint per API key of each selected provider.
 
+        Keys whose environment variable is not set are skipped with a
+        warning.
+
+        Returns:
+            list[ProviderEndpoint]: Endpoints ready to use; empty if no
+                key is set.
+
+        Raises:
+            LLMError: If the config cannot be loaded or no provider
+                matches the CLI filters.
+        """
         providers_endpoints = []
         select_providers = self._get_providers()
 
@@ -88,14 +126,14 @@ class ProviderFactory:
                     logger.warning(
                         "[%s] has not a valid API Key defined. "
                         "Trying to add the next endpoint...",
-                        key
+                        key,
                     )
                     continue
                 providers_endpoints.append(
                     ProviderEndpoint(
                         provider=provider.provider,
                         api_code=key,
-                        api_key=os.getenv(key),
+                        api_key=SecretStr(provider_key),
                         base_url=provider.base_url,
                         model=provider.model,
                         extra_body=provider.extra_body,
