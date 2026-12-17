@@ -79,3 +79,8 @@ class Constants(metaclass=_ImmutableConstantsMeta):
         ".diff",
         ".patch",
     )
+
+    MAX_LOOPS_GEN: Final[int] = 3
+    MAX_TOKENS_LOOP: Final[int] = 800
+    DEFAULT_COOLDOWN_S: Final[float] = 60.0
+    MAX_COOLDOWN_S: Final[float] = 24 * 3600.0

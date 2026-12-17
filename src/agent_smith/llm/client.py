@@ -1,33 +1,47 @@
 import argparse
 import logging
-import os
 import sys
 import time
-from datetime import datetime, timedelta
 from pathlib import Path
 
-# from dotenv import load_dotenv
 from icecream import ic
 from openai import (
     APIConnectionError,
     APIStatusError,
     APITimeoutError,
+    InternalServerError,
     OpenAI,
     RateLimitError,
 )
 from openai.types.chat import ChatCompletionMessageParam
 
+from agent_smith.llm.cooling_manager import CoolingManager
+from agent_smith.llm.provider_fact import ProviderFactory
 from agent_smith.models.llm_errors import LLMError
-from agent_smith.models.llm_provider import Config, LLMProvider
+from agent_smith.models.llm_provider import LLMProvider
 from agent_smith.models.llm_response import LLMResponse
 from utils.constants import Constants
-from utils.files_utils import FilesUtils, FileUtilsError
+from utils.files_utils import FilesUtils
 from utils.logger import setup_logging
+
+# from dotenv import load_dotenv
+
 
 logger = logging.getLogger(__name__)
 ic.configureOutput(includeContext=True, contextAbsPath=False)
 
 # load_dotenv()
+#
+# ===========================TODO's==============================
+# [] Gestionar el tiempo de enfriamiento. Parametro retry-after en response
+# [] Secuencias de parada recortadas sin avisar (línea 237). Si alguna vez
+#   pasas más de 4 secuencias de parada, el recorte de stop[:4] descarta las
+#   sobrantes en silencio. Al menos debería registrarlo en el log.
+# [] Errores que no son culpa del proveedor (línea 261). APIStatusError
+#   también incluye errores 400 provocados por tu propia petición, por ejemplo
+#   un contexto demasiado largo. Esos fallarán con todos los proveedores,
+#   así que pasar al siguiente solo hace perder tiempo. Un 401, en cambio,
+#   significa una clave inválida y merece apartarla.
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,69 +53,29 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-class LLM:
-    """Client that queries LLM providers in order until one succeeds.
+class LLM(LLMProvider):
 
-    Providers are loaded from the JSON file at `MODELS_PATH` on creation.
-    """
+    def __init__(
+        self,
+        cli_model_name: str | None = None,
+        cli_provider_url: str | None = None,
+        timeout: float = 30,
+        max_retries: int = 0,
+    ) -> None:
 
-    def __init__(self, timeout: float = 30, max_retries: int = 0) -> None:
-        """Load the providers and store the request settings.
-
-        Args:
-            timeout (float, optional): Timeout in seconds passed to the
-                OpenAI client. Defaults to 30.
-            max_retries (int, optional): Retries the OpenAI client makes
-                on each provider before failing. Defaults to 0.
-
-        Raises:
-            OSError: If the providers file cannot be read.
-            pydantic.ValidationError: If the providers file is not valid.
-        """
         self._files = FilesUtils()
-        self._providers = self._load_providers()
         self._timeout = timeout
         self._max_retries = max_retries
-
-    def _load_providers(self) -> list[LLMProvider]:
-        """Load the LLM providers from the file at `MODELS_PATH`.
-
-        Returns:
-            list[LLMProvider]: Providers in the order they will be tried.
-
-        Raises:
-            LLMError: If the file cannot be read or is not valid JSON/schema.
-        """
-        try:
-            config = self._files.load_model(
-                Constants.MODELS_PATH,
-                Config,
-                alt_name="LLM providers config",
-                raise_on_error=True,
-            )
-        except FileUtilsError as e:
-            raise LLMError from e
-        if config is None:
-            raise LLMError(
-                f"Could not load providers from '{Constants.MODELS_PATH}'."
-            )
-
-        return config.providers
+        self._providers = ProviderFactory(
+            cli_model_name=cli_model_name,
+            cli_provider_url=cli_provider_url)._get_endpoints()
+        self._cooling_manager = CoolingManager()
 
     def _create_client(
         self,
-        api_key: str,
+        api_key: str | None,
         base_url: str,
     ) -> OpenAI:
-        """Create an OpenAI client using the instance's request settings.
-
-        Args:
-            api_key (str): API key of the provider.
-            base_url (str): Base URL of the provider's API.
-
-        Returns:
-            OpenAI: Client configured for the given provider.
-        """
 
         return OpenAI(
             api_key=api_key,
@@ -110,248 +84,170 @@ class LLM:
             max_retries=self._max_retries,
         )
 
-    def _create_cooldown_file(self) -> None:
-        try:
-            if not Path(Constants.COOLDOWN_LLM_PATH).exists():
-                Path(Constants.COOLDOWN_LLM_PATH).parent.mkdir(
-                    parents=True, exist_ok=True
-                )
-                empty_dict: dict[str, str] = {}
-                # with open(Constants.COOLDOWN_LLM_PATH, mode="w") as fd:
-                #     json.dump(empty_dict, fd)
-                self._files.write_results(
-                    results=empty_dict,
-                    output_path=Path(Constants.COOLDOWN_LLM_PATH),
-                    raise_on_error=True,
-                )
-        except (OSError, FileUtilsError) as e:
-            logger.error(
-                f"The {Path(Constants.COOLDOWN_LLM_PATH)} file"
-                "couldn't be created to handle the APIs cooldown. "
-                "Please, check the folder permissions."
-            )
-            raise OSError(e)
-
-    def _remove_cooldown(self) -> None:
-        if not Path(Constants.COOLDOWN_LLM_PATH).exists():
-            return
-        try:
-            cooldowning = self._files.open_files(
-                path=Constants.COOLDOWN_LLM_PATH,
-                is_json=True,
-            )
-            if not cooldowning:
-                return
-
-            to_delete_keys = []
-
-            now = datetime.now()
-
-            for api_name, cool_date in cooldowning.items():
-                cool_date_dt = datetime.fromisoformat(cool_date)
-                if now >= cool_date_dt:
-                    to_delete_keys.append(api_name)
-
-            if to_delete_keys:
-                for api_name in to_delete_keys:
-                    cooldowning.pop(api_name, None)
-
-                self._files.write_results(
-                    results=cooldowning,
-                    output_path=Constants.COOLDOWN_LLM_PATH,
-                    atomic=True,
-                    raise_on_error=True,
-                )
-        except ValueError as e:
-            raise LLMError(e)
-
-    def _add_cooldown(self, api_name: str) -> None:
-        self._create_cooldown_file()
-        cool_down_to = datetime.now() + timedelta(days=1)
-
-        cooldowning = self._files.open_files(
-            path=Constants.COOLDOWN_LLM_PATH, is_json=True, raise_on_error=True
-        )
-        if not isinstance(cooldowning, dict):
-            raise LLMError(
-                f"Invalid cooldown file: {Constants.COOLDOWN_LLM_PATH}"
-            )
-
-        cooldowning[api_name] = str(cool_down_to)
-
-        self._files.write_results(
-            results=cooldowning,
-            output_path=Constants.COOLDOWN_LLM_PATH,
-            atomic=True,
-            raise_on_error=True,
-        )
-
-    def _key_in_cooldown(self, api_name: str) -> bool:
-        if not Path(Constants.COOLDOWN_LLM_PATH).exists():
-            return False
-
-        cooldowning = self._files.open_files(
-            path=Constants.COOLDOWN_LLM_PATH, is_json=True, raise_on_error=True
-        )
-        if not isinstance(cooldowning, dict):
-            logger.warning(
-                "Ignoring invalid cooldown file: %s",
-                Constants.COOLDOWN_LLM_PATH,
-            )
-            return False
-        for api in cooldowning.keys():
-            if api == api_name:
-                return True
-
-        return False
-
     def generate(
         self,
         input_prompt: list[ChatCompletionMessageParam],
         max_tokens: int = 500,
         stop: list[str] | None = None,
     ) -> LLMResponse:
-        """Generate a response using the first provider that succeeds.
 
-        Providers are tried in order. Those without an API key in the
-        environment, or still cooling down, are skipped. A provider that
-        hits a rate limit is put to cool down for one day, and the change
-        is saved to `MODELS_PATH`. Those that fail with any other API
-        error, or return no text or token usage, are discarded for this
-        call and the next one is tried.
-
-        Args:
-            input_msg (str): User message, sent after `SYSTEM_PROMPT`.
-            max_tokens (int, optional): Maximum number of tokens to
-                generate. Defaults to 500.
-            stop (list[str] | None, optional): Sequences that stop the
-                generation. Only the first 4 are used. Defaults to None.
-
-        Returns:
-            StepMetrics: Generated text and request metrics. `retries`
-                counts failed providers, excluding the
-                OpenAI client's own retries.
-
-        Raises:
-            LLError: If no providers are loaded, or if none of them
-                returns a valid response.
-            OSError: If the cooling state cannot be saved.
-        """
-        retries = 0
         if not self._providers:
             raise LLMError(
                 "There is a problem with suppliers in the "
                 f"{Constants.MODELS_PATH} file"
             )
-        self._remove_cooldown()
+        try:
+            self._cooling_manager._remove_cooldown()
+        except LLMError as e:
+            logger.warning("Could not clean the cooldown file: %s", e)
+
+        retries = 0
+        cum_in_tokens = 0
+        cum_out_tokens = 0
+        start_time = time.perf_counter()
         for llm in self._providers:
-            for key in llm.api_key_env:
-                api_key = os.getenv(key)
-                if not api_key:
-                    logger.debug(
-                        f"{llm.model} has not API Key. "
-                        f"Trying next provider..."
-                    )
-                    continue
-                if self._key_in_cooldown(key):
-                    logger.warning(
-                        "[%s - %s] is in cooling status. "
-                        "Trying next provider...",
-                        key,
-                        llm.model,
-                    )
-                    continue
-                try:
-                    logger.info(
-                        "Using: [%s - %s] from %s provider.",
-                        key,
-                        llm.model,
-                        llm.provider,
-                    )
-                    start_time = time.perf_counter()
-
-                    # == Creating the LLM client ==
-                    client = self._create_client(
-                        api_key=api_key,
-                        base_url=llm.base_url,
-                    )
-
-                    # == Getting the response ==
-                    response = client.chat.completions.create(
-                        model=llm.model,
-                        messages=input_prompt,
-                        stop=(
-                            stop[:4] if stop else None
-                        ),  # OpenAI only admits 4
-                        max_tokens=max_tokens,
-                        extra_body=llm.extra_body,
-                    )
-
-                    elapsed_ms = (time.perf_counter() - start_time) * 1000
-
-                # == Posible exceptions ==
-                except RateLimitError:
-                    retries += 1
-                    logger.info(
-                        f"[{key}] is going to be added to the cooling list in "
-                        f"{Constants.COOLDOWN_LLM_PATH}"
-                    )
-                    try:
-                        self._add_cooldown(key)
-                    except LLMError:
-                        logger.warning(
-                            f"[{key}] couldn't be added to "
-                            f"{Constants.COOLDOWN_LLM_PATH}. "
-                            f"Please, check the folder/file permissions"
-                        )
-                    continue
-                except APIStatusError as e:
-                    retries += 1
-                    logger.warning(
-                        f"[{llm.provider}] {e.status_code}: "
-                        f"{e.message}. Trying next provider..."
-                    )
-                    continue
-                except APITimeoutError:
-                    retries += 1
-                    logger.warning(
-                        f"[{llm.provider}] reach timeout of {self._timeout}"
-                    )
-                    continue
-                except APIConnectionError as e:
-                    retries += 1
-                    logger.warning(
-                        f"\n[{llm.provider}] {e.message}. "
-                        "Trying next provider..."
-                    )
-                    continue
-
-                # == Getting the response text
-                llm_out_msg = (
-                    response.choices[0].message.content
-                    if response.choices
-                    else None
+            if self._cooling_manager._key_in_cooldown(llm.api_code):
+                logger.warning(
+                    "[%s - %s] is in cooling status. "
+                    "Trying next endpoint...",
+                    llm.api_code,
+                    llm.model,
+                )
+                continue
+            try:
+                logger.info(
+                    "Using: [%s - %s] from %s provider.",
+                    llm.api_code,
+                    llm.model,
+                    llm.provider,
                 )
 
-                if not llm_out_msg or response.usage is None:
-                    logger.warning(
-                        "[%s] Incomplete response. Trying next...",
-                        llm.provider,
-                    )
-                    retries += 1
-                    continue
+                # == Creating the LLM client ==
+                client = self._create_client(
+                    api_key=llm.api_key,
+                    base_url=llm.base_url,
+                )
+
+                # == Getting the response ==
+                response = client.chat.completions.create(
+                    model=llm.model,
+                    messages=input_prompt,
+                    stop=(stop[:4] if stop else None),  # OpenAI only admits 4
+                    max_tokens=max_tokens,
+                    extra_body=llm.extra_body,
+                )
                 # ic(response)
-                return LLMResponse(
-                    output_text=llm_out_msg,
-                    input_tokens=response.usage.prompt_tokens,
-                    output_tokens=response.usage.completion_tokens,
-                    total_tokens=response.usage.total_tokens,
-                    request_time_ms=elapsed_ms,
-                    api_url=llm.base_url,
-                    model_name=llm.model,
-                    retries=retries,
+
+            # == Posible EXCEPTIONS ==
+            # 429 error code
+            except RateLimitError as e:
+                retries += 1
+                logger.info(
+                    "[%s] is going to be added to the cooling list: %s \n%s",
+                    llm.api_code,
+                    Constants.COOLDOWN_LLM_PATH,
+                    e.message
                 )
-        raise LLMError("No LLM provider returned a valid response")
+                try:
+                    self._cooling_manager._add_cooldown(llm.api_code)
+                except LLMError:
+                    logger.warning(
+                        "[%s] couldn't be added to '%s'. "
+                        "Please, check the folder/file permissions",
+                        llm.api_code,
+                        Constants.COOLDOWN_LLM_PATH,
+                    )
+                continue
+            # 503 error code
+            except InternalServerError as e:
+                retries += 1
+                logger.warning(
+                    "[%s] Server is overloaded or is not responding.\n%s"
+                    " Trying next endpoint...",
+                    llm.provider,
+                    e.message
+                )
+                continue
+            except APIStatusError as e:
+                retries += 1
+                logger.warning(
+                    "[%s] %s: " "%s. Trying next endpoint...",
+                    llm.provider,
+                    e.status_code,
+                    e.message,
+                )
+                continue
+            except APITimeoutError as e:
+                retries += 1
+                logger.warning(
+                    "[%s] reached timeout of %.2f s \n%s",
+                    llm.provider,
+                    self._timeout,
+                    e.message,
+                )
+                continue
+            except APIConnectionError as e:
+                retries += 1
+                logger.warning(
+                    "[%s] %s. " "Trying next endpoint...",
+                    llm.provider,
+                    e.message,
+                )
+                continue
+
+            # == Getting the response text
+            llm_out_msg = (
+                response.choices[0].message.content
+                if response.choices
+                else None
+            )
+
+            if response.usage:
+                cum_in_tokens += response.usage.prompt_tokens
+                cum_out_tokens += response.usage.completion_tokens
+
+            # Respones cut due to max_tokens reached
+            if (
+                response.choices
+                and response.choices[0].finish_reason == "length"
+            ):
+                logger.warning(
+                    "[%s - %s - %s] reached its limit. Trying next...",
+                    llm.provider,
+                    llm.model,
+                    llm.api_code,
+                )
+                retries += 1
+                new_max_tokens = int(max_tokens * 1.3)  # Adding 30% max_tokens
+                max_tokens = min(new_max_tokens, Constants.MAX_TOKENS_LOOP)
+                continue
+
+            # Empty response
+            if not llm_out_msg or response.usage is None:
+                logger.warning(
+                    "[%s - %s] Not response received. Trying next...",
+                    llm.provider,
+                    llm.model,
+                )
+                retries += 1
+                continue
+
+            return LLMResponse(
+                text=llm_out_msg,
+                input_tokens=cum_in_tokens,
+                output_tokens=cum_out_tokens,
+                total_tokens=cum_in_tokens + cum_out_tokens,
+                latency_ms=(time.perf_counter() - start_time) * 1000,
+                api_url=llm.base_url,
+                model_name=llm.model,
+                retries=retries,
+            )
+        raise LLMError(
+            message="No LLM provider returned a valid response",
+            input_tokens=cum_in_tokens,
+            output_tokens=cum_out_tokens,
+            latency_ms=(time.perf_counter() - start_time) * 1000,
+            retries=retries)
 
 
 if __name__ == "__main__":
@@ -359,7 +255,12 @@ if __name__ == "__main__":
 
     try:
         args = parse_args()
-        my_LLM = LLM(timeout=50, max_retries=0)
+        my_LLM = LLM(
+            timeout=50,
+            max_retries=0,
+            cli_provider_url=args.provider_url,
+            cli_model_name=args.model_name,
+        )
         task = "Write a function to sum the first 100 numbers."
 
         input_prompt: list[ChatCompletionMessageParam] = [
@@ -369,15 +270,18 @@ if __name__ == "__main__":
 
         response = my_LLM.generate(
             input_prompt=input_prompt,
-            max_tokens=250,
+            max_tokens=300,
             stop=["</code>", "</tool_call>", "Observation:"],
         )
     except Exception as e:
+        # print(f"Input Tokens: {e.input_tokens}")
         logger.error(f"{e}. Error getting the LLM response.")
         sys.exit(1)
 
-    ic(response.output_text)
+    ic(response.text)
     ic(response.input_tokens)
     ic(response.output_tokens)
     ic(response.total_tokens)
+    ic(response.latency_ms)
     ic(response.retries)
+    # my_LLM._cooling_manager._add_cooldown("GEMINI_API_KEY")

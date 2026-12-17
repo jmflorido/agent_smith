@@ -1,16 +1,17 @@
-from typing import Any
+from abc import ABC, abstractmethod
 
-from pydantic import BaseModel, Field
+from openai.types.chat import ChatCompletionMessageParam
 
-
-class LLMProvider(BaseModel):
-    sdk: str = "openai"
-    provider: str = "custom"
-    base_url: str
-    api_key_env: list[str] = Field(default_factory=lambda: [])
-    model: str
-    extra_body: dict[str, Any] = Field(default_factory=dict)
+from agent_smith.models.llm_response import LLMResponse
 
 
-class Config(BaseModel):
-    providers: list[LLMProvider]
+class LLMProvider(ABC):
+
+    @abstractmethod
+    def generate(
+        self,
+        input_prompt: list[ChatCompletionMessageParam],
+        max_tokens: int = 500,
+        stop: list[str] | None = None,
+    ) -> LLMResponse:
+        pass
