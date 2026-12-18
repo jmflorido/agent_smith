@@ -2,11 +2,11 @@ import logging
 import os
 
 from icecream import ic
+from pydantic import SecretStr
 
 from agent_smith.models.llm_errors import LLMError
 from agent_smith.models.provider_config import Config, ProviderConfig
 from agent_smith.models.provider_endpoint import ProviderEndpoint
-from pydantic import SecretStr
 from utils.constants import Constants
 from utils.files_utils import FilesUtils, FileUtilsError
 
