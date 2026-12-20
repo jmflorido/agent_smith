@@ -84,3 +84,4 @@ class Constants(metaclass=_ImmutableConstantsMeta):
     MAX_TOKENS_LOOP: Final[int] = 800
     DEFAULT_COOLDOWN_S: Final[float] = 60.0
     MAX_COOLDOWN_S: Final[float] = 24 * 3600.0
+    MAX_BACKOFF_S: Final[float] = 12

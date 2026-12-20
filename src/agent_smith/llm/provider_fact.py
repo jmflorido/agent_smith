@@ -84,14 +84,15 @@ class ProviderFactory:
             select_providers = [
                 provider
                 for provider in self._providers
-                if provider.base_url == self._cli_provider_url
+                if provider.base_url == self._cli_provider_url.rstrip("/")
             ]
 
         else:
             select_providers = [
                 provider
                 for provider in self._providers
-                if provider.base_url == self._cli_provider_url
+                if self._cli_provider_url
+                if provider.base_url == self._cli_provider_url.rstrip("/")
                 and provider.model == self._cli_model_name
             ]
         if not select_providers:
@@ -102,7 +103,7 @@ class ProviderFactory:
             )
         return select_providers
 
-    def _get_endpoints(self) -> list[ProviderEndpoint]:
+    def get_endpoints(self) -> list[ProviderEndpoint]:
         """Create one endpoint per API key of each selected provider.
 
         Keys whose environment variable is not set are skipped with a

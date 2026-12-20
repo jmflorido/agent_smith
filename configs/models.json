@@ -35,9 +35,9 @@
         {
             "sdk": "openai",
             "provider": "openrouter_2",
-            "base_url": "https://openrouter.ai/api/v1i",
+            "base_url": "https://openrouter.ai/api/v1",
             "api_key_env": ["OPENROUTER_API_KEY", "OPENROUTER_API_KEY_2"],
-            "model": "baidu/ernie-5.5-flash-preview:free",
+            "model": "z-ai/glm-5.3-flash",
             "extra_body": {"reasoning_effort": "low"}
         }
     ]

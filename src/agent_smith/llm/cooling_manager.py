@@ -24,7 +24,7 @@ class CoolingManager:
         """Initialize the file helper used to read and write cooldowns."""
         self._file_manager = FilesUtils()
 
-    def _retry_after_seconds(self, error: RateLimitError) -> float | None:
+    def retry_after_seconds(self, error: RateLimitError) -> float | None:
         """Return the wait time from the `retry-after` header.
 
         Accepts both seconds and HTTP-date values. The result is clamped
@@ -50,7 +50,7 @@ class CoolingManager:
             seconds = (date - datetime.now(timezone.utc)).total_seconds()
         return min(max(seconds, 1.0), Constants.MAX_COOLDOWN_S)
 
-    def _create_cooldown_file(self) -> None:
+    def create_cooldown_file(self) -> None:
         """Create an empty cooldown file and its folder if missing.
 
         Raises:
@@ -74,7 +74,7 @@ class CoolingManager:
                 "Please, check the folder permissions."
             ) from e
 
-    def _remove_cooldown(self, api_code: str) -> None:
+    def remove_cooldown(self, api_code: str) -> None:
         """Remove a key's entry, resetting its failure count.
 
         Call it after a successful response. The file is only rewritten
@@ -118,7 +118,7 @@ class CoolingManager:
                 f"updated. \n{e}"
             ) from e
 
-    def _add_cooldown(self, api_code: str, error: RateLimitError) -> None:
+    def add_cooldown(self, api_code: str, error: RateLimitError) -> None:
         """Put a key in cooldown after a rate-limit error.
 
         Uses the `retry-after` header when present; otherwise doubles
@@ -135,7 +135,7 @@ class CoolingManager:
                 read or written.
         """
         try:
-            self._create_cooldown_file()
+            self.create_cooldown_file()
 
             cooldowning = self._file_manager.open_files(
                 path=Constants.COOLDOWN_LLM_PATH,
@@ -153,7 +153,7 @@ class CoolingManager:
                 entry.get("failures", 0) if isinstance(entry, dict) else 0
             )
 
-            cooldown_sec = self._retry_after_seconds(error)
+            cooldown_sec = self.retry_after_seconds(error)
 
             seconds_to_add = (
                 cooldown_sec
@@ -183,14 +183,14 @@ class CoolingManager:
                 f"in '{Constants.COOLDOWN_LLM_PATH}': {e}"
             ) from e
 
-    def _key_in_cooldown(self, api_name: str) -> bool:
+    def key_in_cooldown(self, api_code: str) -> bool:
         """Check whether a key is still cooling down.
 
         Never raises: an unreadable file or a corrupt entry is logged as
         a warning and treated as not in cooldown.
 
         Args:
-            api_name (str): Environment variable name of the API key.
+            api_code (str): Environment variable name of the API key.
 
         Returns:
             bool: True if the key's cooldown date is in the future.
@@ -220,7 +220,7 @@ class CoolingManager:
             )
             return False
 
-        info = cooldowning.get(api_name)
+        info = cooldowning.get(api_code)
         if info is None:
             return False
         if not isinstance(info, dict):
@@ -238,7 +238,7 @@ class CoolingManager:
             logger.warning(
                 "[%s] 'Until' value has not the right datetime format in "
                 "the cooldown file '%s'",
-                api_name,
+                api_code,
                 Constants.COOLDOWN_LLM_PATH,
             )
             return False
