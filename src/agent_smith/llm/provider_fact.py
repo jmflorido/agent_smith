@@ -96,6 +96,8 @@ class ProviderFactory:
                 and provider.model == self._cli_model_name
             ]
         if not select_providers:
+            # TODO si tras todo no tengo providers, validar la base_url y
+            # aplicarle el modelo CLI
             raise LLMError(
                 f"The combination of model-name and "
                 "provider-url does not exist in the "

@@ -4,6 +4,7 @@ import random
 import sys
 import time
 from pathlib import Path
+import math
 
 from icecream import ic
 from openai import (
@@ -480,11 +481,33 @@ class LLM(LLMProvider):
                 else None
             )
 
+            # ==== There is response.usage ====
             if response.usage:
                 total_in_tokens += response.usage.prompt_tokens
                 total_out_tokens += response.usage.completion_tokens
                 # reasonning tokens already included in completion tokens
                 # according to the OpenAI
+
+            # ==== There is output but not response.usage (estimated) ====
+            # 1 token is approximately 4 characters.
+            elif llm_out_msg:
+                msg = response.choices[0].message
+
+                input_len = sum(
+                    len(str(msg.get("content") or "")) for msg in input_prompt)
+                reasoning = (
+                    getattr(msg, "reasoning_content", None)
+                    or getattr(msg, "reasoning", None)
+                    or ""
+                )
+                total_in_tokens += math.ceil(input_len / 4)
+                total_out_tokens += math.ceil(
+                    (len(llm_out_msg) + len(reasoning)) / 4)
+
+                logger.warning(
+                    "[%s - %s] No usage received. Tokens estimated.",
+                    endpoint.provider,
+                    endpoint.model,)
 
             # ==== Response cut due to max_tokens reached ====
             if (
@@ -505,7 +528,7 @@ class LLM(LLMProvider):
                 continue
 
             # ==== Empty response ====
-            if not llm_out_msg or response.usage is None:
+            if not llm_out_msg:
                 logger.warning(
                     "[%s - %s] Not response received. Trying next...",
                     endpoint.provider,
@@ -562,7 +585,7 @@ if __name__ == "__main__":
             {"role": "user", "content": task},
         ]
 
-        stop_seq = ["</code>", "</tool_call>", "Observation:"]
+        stop_seq = ["</code>", "</tool_call>", "observation:"]
 
         response = my_LLM.generate(
             input_prompt=input_prompt,

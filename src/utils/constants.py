@@ -44,7 +44,7 @@ class Constants(metaclass=_ImmutableConstantsMeta):
     )
 
     SYSTEM_PROMPT: Final[str] = (
-        """You are an assistant that fix issues writting Python code..
+        """You are an assistant that fix issues writting Python code.
     Answer ALWAYS following this SPECIFIC format:
     Thought: What you are going to do
     <code>:
@@ -81,7 +81,7 @@ class Constants(metaclass=_ImmutableConstantsMeta):
     )
 
     MAX_ROUNDS_GEN: Final[int] = 3
-    MAX_TOKENS_LOOP: Final[int] = 800
+    MAX_TOKENS_LOOP: Final[int] = 3000
     DEFAULT_COOLDOWN_S: Final[float] = 60.0
     MAX_COOLDOWN_S: Final[float] = 24 * 3600.0
     MAX_BACKOFF_S: Final[float] = 12
