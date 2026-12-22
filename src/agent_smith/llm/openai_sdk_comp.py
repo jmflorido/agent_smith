@@ -1,10 +1,10 @@
 import argparse
 import logging
+import math
 import random
 import sys
 import time
 from pathlib import Path
-import math
 
 from icecream import ic
 from openai import (
@@ -494,7 +494,8 @@ class LLM(LLMProvider):
                 msg = response.choices[0].message
 
                 input_len = sum(
-                    len(str(msg.get("content") or "")) for msg in input_prompt)
+                    len(str(msg.get("content") or "")) for msg in input_prompt
+                )
                 reasoning = (
                     getattr(msg, "reasoning_content", None)
                     or getattr(msg, "reasoning", None)
@@ -502,12 +503,14 @@ class LLM(LLMProvider):
                 )
                 total_in_tokens += math.ceil(input_len / 4)
                 total_out_tokens += math.ceil(
-                    (len(llm_out_msg) + len(reasoning)) / 4)
+                    (len(llm_out_msg) + len(reasoning)) / 4
+                )
 
                 logger.warning(
                     "[%s - %s] No usage received. Tokens estimated.",
                     endpoint.provider,
-                    endpoint.model,)
+                    endpoint.model,
+                )
 
             # ==== Response cut due to max_tokens reached ====
             if (

@@ -30,7 +30,7 @@ class ProviderFactory:
                 requested from the CLI. Defaults to None.
         """
 
-        self._cli_model_name = cli_model_name
+        self._cli_provider_model = cli_model_name
         self._cli_provider_url = cli_provider_url
 
     def _load_providers(self) -> None:
@@ -58,50 +58,78 @@ class ProviderFactory:
     def _get_providers(self) -> list[ProviderConfig]:
         """Return the configured providers that match the CLI filters.
 
-        Without filters, all providers are returned. With a model name,
-        a provider URL or both, only the matching ones are kept.
+        Without filters, all providers are returned. With only a model
+        name or only a provider URL, the matching ones are kept. With
+        both, if no entry matches, a custom provider is built with that
+        model and the keys of the first provider with that URL.
 
         Returns:
             list[ProviderConfig]: Selected providers.
 
         Raises:
-            LLMError: If the config cannot be loaded or no provider
-                matches the filters.
+            LLMError: If the config cannot be loaded, no provider matches
+                the filters or no custom provider can be built.
         """
         self._load_providers()
 
-        if not self._cli_model_name and not self._cli_provider_url:
-            select_providers = self._providers
+        url = (
+            self._cli_provider_url.rstrip("/")
+            if self._cli_provider_url
+            else None
+        )
+        model = self._cli_provider_model
 
-        elif self._cli_model_name and not self._cli_provider_url:
+        if url and model:
             select_providers = [
                 provider
                 for provider in self._providers
-                if provider.model == self._cli_model_name
+                if provider.base_url == url and provider.model == model
             ]
+            if not select_providers:
+                logger.warning(
+                    "Trying to generate a customized endpoint: [%s - %s]",
+                    url,
+                    model,
+                )
+                for provider in self._providers:
+                    if provider.base_url == url:
+                        select_providers.append(
+                            ProviderConfig(
+                                provider=provider.provider,
+                                base_url=provider.base_url,
+                                api_key_env=provider.api_key_env,
+                                model=model,
+                                extra_body=provider.extra_body,
+                            )
+                        )
+                        break
 
-        elif self._cli_provider_url and not self._cli_model_name:
+        elif model:
             select_providers = [
                 provider
                 for provider in self._providers
-                if provider.base_url == self._cli_provider_url.rstrip("/")
+                if provider.model == model
             ]
+            if not select_providers:
+                raise LLMError(f"No provider found for model-name: {model}")
+
+        elif url:
+            select_providers = [
+                provider
+                for provider in self._providers
+                if provider.base_url == url
+            ]
+            if not select_providers:
+                raise LLMError(f"No model found for provider-url: {url}")
 
         else:
-            select_providers = [
-                provider
-                for provider in self._providers
-                if self._cli_provider_url
-                if provider.base_url == self._cli_provider_url.rstrip("/")
-                and provider.model == self._cli_model_name
-            ]
+            select_providers = self._providers
+
         if not select_providers:
-            # TODO si tras todo no tengo providers, validar la base_url y
-            # aplicarle el modelo CLI
             raise LLMError(
-                f"The combination of model-name and "
-                "provider-url does not exist in the "
-                f"{Constants.MODELS_PATH}."
+                f"It was not possible to load endpoints. "
+                "Please, check the endpoints definition file at: '"
+                f"{Constants.MODELS_PATH}' and provided arguments."
             )
         return select_providers
 
