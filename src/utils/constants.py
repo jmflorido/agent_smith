@@ -44,29 +44,29 @@ class Constants(metaclass=_ImmutableConstantsMeta):
     )
 
     SYSTEM_PROMPT: Final[str] = (
-        """You are an assistant that fix issues writting Python code.
+        """You are an assistant that fixes issues writting Python code.
     Answer ALWAYS following this SPECIFIC format:
     Thought: What you are going to do
     <code>:
     ```python
     your code here
-    ```</code>
-    <observation>: The return of code execution
+    ```<end_code>
+    <Observation>: The return of code execution
     Example:
 
     Thought: I am going to calculate the result of multiplying 3 times 4.
     <code>:
     ```python
     print(3 * 4)
-    ```</code>
+    ```<end_code>
 
-    <observation>: 12
+    <Observation>: 12
     Thought: The result is 12, I have the answer.
 
     <code>:
     ```python
     final_answer(12)
-    ```</code>
+    ```<end_code>
     """
     )
 

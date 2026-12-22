@@ -51,12 +51,13 @@ options:
 ### How they are used
 
 - Providers are tried in the order they appear in
-  `configs/llm_models.json`.
+  `configs/models.json`.
 - Providers whose variable is not set are skipped, so you only need the
   keys of the providers you want to use. At least one is required.
-- If a provider returns a rate limit error (HTTP 429), it is skipped for
-  one day. This is saved in the `cooling_until` field of
-  `configs/llm_models.json`.
+- If a provider returns a rate limit error (HTTP 429), it is add to the
+  .cache/llm_cooldowns.json file. Its cooling time is calculated from
+  information received from response (retry-after value) with an exponetial
+  backoff.
 
 ### Security
 

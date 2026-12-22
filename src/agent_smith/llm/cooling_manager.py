@@ -37,6 +37,8 @@ class CoolingManager:
             float | None: Seconds to wait, or None if the header is
                 missing or invalid.
         """
+        if error.response is None:
+            return None
         value = error.response.headers.get("retry-after")
         if value is None:
             return None
@@ -45,6 +47,8 @@ class CoolingManager:
         except ValueError:
             try:
                 date = parsedate_to_datetime(value)
+                if date.tzinfo is None:
+                    date = date.replace(tzinfo=timezone.utc)
             except (TypeError, ValueError):
                 return None
             seconds = (date - datetime.now(timezone.utc)).total_seconds()
@@ -164,7 +168,8 @@ class CoolingManager:
                 )
             )
 
-            cooldown_to = datetime.now() + timedelta(seconds=seconds_to_add)
+            cooldown_to = (datetime.now(timezone.utc)
+                           + timedelta(seconds=seconds_to_add))
 
             cooldowning[api_code] = {
                 "until": cooldown_to.isoformat(),
@@ -231,7 +236,7 @@ class CoolingManager:
             )
             return False
 
-        now = datetime.now()
+        now = datetime.now(timezone.utc)
         try:
             cooldown_to = datetime.fromisoformat(info.get("until", ""))
         except (TypeError, ValueError):

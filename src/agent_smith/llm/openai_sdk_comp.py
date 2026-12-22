@@ -461,7 +461,7 @@ class LLM(LLMProvider):
                 next_avail: ProviderEndpoint | None = self._next_available(
                     attempt, endpoints_400
                 )
-                # if is_temp_failure and endpoint is prev_ep:
+                # if is_temp_failure and endpoint is next_ep:
                 if is_temp_failure and endpoint is next_avail:
                     elapsed_time = time.perf_counter() - start_time
                     self._backoff(
@@ -588,7 +588,7 @@ if __name__ == "__main__":
             {"role": "user", "content": task},
         ]
 
-        stop_seq = ["</code>", "</tool_call>", "observation:"]
+        stop_seq = ["<end_code>", "</tool_call>", "Observation:"]
 
         response = my_LLM.generate(
             input_prompt=input_prompt,

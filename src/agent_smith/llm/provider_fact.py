@@ -153,7 +153,7 @@ class ProviderFactory:
         for provider in select_providers:
             for key in provider.api_key_env:
                 provider_key = os.getenv(key)
-                if provider_key is None:
+                if not provider_key or not provider_key.strip():
                     logger.warning(
                         "[%s] has not a valid API Key defined. "
                         "Trying to add the next endpoint...",
