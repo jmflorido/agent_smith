@@ -5,6 +5,7 @@ import random
 import sys
 import time
 from pathlib import Path
+from typing import cast
 
 from icecream import ic
 from openai import (
@@ -18,15 +19,20 @@ from openai import (
     NotFoundError,
     OpenAI,
     PermissionDeniedError,
-    RateLimitError,
 )
+from openai import RateLimitError as OpenAIRateLimitError
 from openai.types.chat import ChatCompletionMessageParam
 from pydantic import SecretStr
 
 from agent_smith.llm.cooling_manager import CoolingManager
 from agent_smith.llm.provider_fact import ProviderFactory
-from agent_smith.models.llm_errors import LLMError
-from agent_smith.models.llm_provider import LLMProvider
+from agent_smith.models.llm_errors import (
+    LLMError,
+    ProviderError,
+    QuotaExceededError,
+    RateLimitError,
+)
+from agent_smith.models.llm_provider import ChatMessage, LLMProvider
 from agent_smith.models.llm_response import LLMResponse
 from agent_smith.models.provider_endpoint import ProviderEndpoint
 from utils.constants import Constants
@@ -94,6 +100,7 @@ class LLM(LLMProvider):
             cli_model_name=cli_model_name, cli_provider_url=cli_provider_url
         ).get_endpoints()
         self._avoided_endpoints: set[tuple[str, str, str]] = set()
+        self._quota_exceeded: set[tuple[str, str, str]] = set()
         self._cooling_manager = CoolingManager()
 
     def _create_client(
@@ -149,13 +156,15 @@ class LLM(LLMProvider):
     def _disable_endpoint(
         self, error: APIStatusError, endpoint: ProviderEndpoint
     ) -> None:
-        """Discard endpoints for the rest of the run after a config error.
+        """Discard endpoints for the rest of the run after a key error.
 
         A 404 discards only the failing endpoint (wrong model or URL). A
-        401 or 403 discards every endpoint that shares its API key.
+        401 or 403 (invalid key) or a 402 (quota or credits exhausted)
+        discards every endpoint that shares its API key.
 
         Args:
-            error (APIStatusError): The 401, 403 or 404 error received.
+            error (APIStatusError): The 401, 402, 403 or 404 error
+                received.
             endpoint (ProviderEndpoint): Endpoint that returned the error.
         """
         if error.status_code == 404:
@@ -165,15 +174,21 @@ class LLM(LLMProvider):
                 endpoint.api_code,
                 endpoint.model,
             )
-        if error.status_code in {401, 403}:
+        if error.status_code in {401, 402, 403}:
             api_code = endpoint.api_code
             for ep in self._endpoints:
                 if ep.api_code == api_code:
                     self._avoided_endpoints.add(self._endpoint_id(ep))
+                    if error.status_code == 402:
+                        msg = "Quota or credit exhausted."
+                    else:
+                        msg = "Invalid API Key."
                     logger.error(
-                        "[%s - %s] Invalid API Key. Endpoint avoided.",
+                        "[%s - %s] %s " "Endpoint avoided.\n%s",
                         ep.api_code,
                         ep.model,
+                        msg,
+                        error.message,
                     )
 
     def _is_available(
@@ -209,7 +224,10 @@ class LLM(LLMProvider):
             return False
 
         tuple_to_check = self._endpoint_id(endpoint)
-        if tuple_to_check in self._avoided_endpoints:
+        if (
+            tuple_to_check in self._avoided_endpoints
+            or tuple_to_check in endpoints_400
+        ):
             if print_log:
                 logger.warning(
                     "[%s - %s] was avoided. " "Trying next endpoint...",
@@ -217,17 +235,6 @@ class LLM(LLMProvider):
                     endpoint.model,
                 )
             return False
-
-        # if endpoint in endpoints_400:
-        if tuple_to_check in endpoints_400:
-            if print_log:
-                logger.warning(
-                    "[%s - %s] was avoided. " "Trying next endpoint...",
-                    endpoint.api_code,
-                    endpoint.model,
-                )
-            return False
-
         return True
 
     def _next_available(
@@ -264,9 +271,10 @@ class LLM(LLMProvider):
         """Log an API error and apply the action for its type.
 
         A 429 puts the key in cooldown; 401, 403 and 404 discard
-        endpoints for the run; a 400 skips the endpoint for the current
-        call. Transient errors (5xx, timeouts, connection) are only
-        logged, so the caller can retry with backoff.
+        endpoints for the run; a 402 also discards them and marks the
+        endpoint as out of quota; a 400 skips the endpoint for the
+        current call. Transient errors (5xx, timeouts, connection) are
+        only logged, so the caller can retry with backoff.
 
         Args:
             endpoint (ProviderEndpoint): Endpoint that raised the error.
@@ -277,7 +285,7 @@ class LLM(LLMProvider):
         Returns:
             bool: True if the error is transient and worth retrying.
         """
-        if isinstance(error, RateLimitError):
+        if isinstance(error, OpenAIRateLimitError):
             logger.info(
                 "[%s] is going to be added to the cooling list: %s \n%s",
                 endpoint.api_code,
@@ -285,8 +293,13 @@ class LLM(LLMProvider):
                 error.message,
             )
             try:
+                retry_after = (
+                    error.response.headers.get("retry-after")
+                    if error.response
+                    else None
+                )
                 self._cooling_manager.add_cooldown(
-                    api_code=endpoint.api_code, error=error
+                    api_code=endpoint.api_code, retry_after=retry_after
                 )
             except (LLMError, OSError, FileUtilsError):
                 logger.warning(
@@ -337,6 +350,11 @@ class LLM(LLMProvider):
                 error.message,
             )
             return True  # It is a temporary error
+        # 402
+        elif isinstance(error, APIStatusError) and error.status_code == 402:
+            self._disable_endpoint(error, endpoint)
+            self._quota_exceeded.add(self._endpoint_id(endpoint))
+            return False
         else:
             logger.warning(
                 "[%s] %s. Unexpected error. Trying next endpoint...",
@@ -347,7 +365,7 @@ class LLM(LLMProvider):
 
     def generate(
         self,
-        input_prompt: list[ChatCompletionMessageParam],
+        input_prompt: list[ChatMessage],
         res_max_tokens: int = 300,
         stop: list[str] | None = None,
         max_proc_time: float = 120.0,
@@ -366,8 +384,7 @@ class LLM(LLMProvider):
         out. Tokens are accumulated across all attempts.
 
         Args:
-            input_prompt (list[ChatCompletionMessageParam]): Chat messages
-                to send.
+            input_prompt (list[ChatMessage]): Chat messages to send.
             res_max_tokens (int, optional): Initial output token limit.
                 Defaults to 300.
             stop (list[str] | None, optional): Stop sequences; only the
@@ -382,9 +399,17 @@ class LLM(LLMProvider):
                 endpoint used and the number of retries.
 
         Raises:
-            LLMError: If there are no endpoints or none returns a valid
-                response. Its message gives the reason, and it carries
-                the tokens, latency and retries spent.
+            RateLimitError: If no endpoint is left and some keys are
+                cooling down after a 429.
+            QuotaExceededError: If no endpoint is left and some keys ran
+                out of quota or credits (402).
+            ProviderError: If the request fails for any other reason:
+                retry limit, time budget, discarded endpoints or no
+                valid response.
+            LLMError: If there are no endpoints configured.
+
+        All of them carry the tokens, latency and retries spent, and
+        their message gives the reason. SDK exceptions never escape.
         """
 
         if not self._endpoints:
@@ -399,23 +424,39 @@ class LLM(LLMProvider):
         start_time = time.perf_counter()
         endpoints_400: set[tuple[str, str, str]] = set()
         transient_failures = 0
-        # prev_ep: ProviderEndpoint | None = None
-        LLMError_msg = "No LLM provider returned a valid response"
+        llm_error_msg = "No LLM provider returned a valid response"
+        error_type: type[LLMError] = ProviderError
 
         for attempt in range(len(self._endpoints) * Constants.MAX_ROUNDS_GEN):
             if not any(
                 self._is_available(ep, endpoints_400, print_log=False)
                 for ep in self._endpoints
             ):
-                LLMError_msg = "No endpoints to execute the query."
+                cooling = any(
+                    self._cooling_manager.key_in_cooldown(ep.api_code)
+                    for ep in self._endpoints
+                    if self._endpoint_id(ep) not in self._avoided_endpoints
+                )
+                quota = any(
+                    self._endpoint_id(ep) in self._quota_exceeded
+                    for ep in self._endpoints
+                )
+                llm_error_msg = "No endpoints available to execute the query."
+
+                if cooling:
+                    error_type = RateLimitError
+                elif quota:
+                    error_type = QuotaExceededError
+                else:
+                    error_type = ProviderError
                 break
 
             if retries > max_proc_retries:
-                LLMError_msg = f"Max process retries reached ({retries})."
+                llm_error_msg = f"Max process retries reached ({retries})."
                 break
 
             if (time.perf_counter() - start_time) > max_proc_time:
-                LLMError_msg = f"Process timeout ({max_proc_time}s)!!"
+                llm_error_msg = f"Process timeout ({max_proc_time}s)!!"
                 break
 
             endpoint: ProviderEndpoint = self._endpoints[
@@ -445,7 +486,9 @@ class LLM(LLMProvider):
                 # ==== Getting the response ====
                 response = client.chat.completions.create(
                     model=endpoint.model,
-                    messages=input_prompt,
+                    messages=cast(
+                        list[ChatCompletionMessageParam], input_prompt
+                    ),
                     stop=(stop[:4] if stop else None),  # OpenAI only admits 4
                     max_tokens=res_max_tokens,
                     extra_body=endpoint.extra_body,
@@ -560,8 +603,8 @@ class LLM(LLMProvider):
                 model_name=endpoint.model,
                 retries=retries,
             )
-        raise LLMError(
-            message=LLMError_msg,
+        raise error_type(
+            message=llm_error_msg,
             input_tokens=total_in_tokens,
             output_tokens=total_out_tokens,
             latency_ms=(time.perf_counter() - start_time) * 1000,
@@ -583,7 +626,7 @@ if __name__ == "__main__":
 
         task = "Write a function to sum the first 100 numbers."
 
-        input_prompt: list[ChatCompletionMessageParam] = [
+        input_prompt: list[ChatMessage] = [
             {"role": "system", "content": Constants.SYSTEM_PROMPT},
             {"role": "user", "content": task},
         ]

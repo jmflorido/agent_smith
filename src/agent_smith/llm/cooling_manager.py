@@ -3,8 +3,6 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from openai import RateLimitError
-
 from agent_smith.models.llm_errors import LLMError
 from utils.constants import Constants
 from utils.files_utils import FilesUtils, FileUtilsError
@@ -24,22 +22,19 @@ class CoolingManager:
         """Initialize the file helper used to read and write cooldowns."""
         self._file_manager = FilesUtils()
 
-    def retry_after_seconds(self, error: RateLimitError) -> float | None:
-        """Return the wait time from the `retry-after` header.
+    def _retry_after_seconds(self, value: str | None) -> float | None:
+        """Convert a `retry-after` header value into seconds to wait.
 
         Accepts both seconds and HTTP-date values. The result is clamped
         between 1 second and `Constants.MAX_COOLDOWN_S`.
 
         Args:
-            error (RateLimitError): The 429 error returned by the provider.
+            value (str | None): Raw value of the `retry-after` header.
 
         Returns:
             float | None: Seconds to wait, or None if the header is
                 missing or invalid.
         """
-        if error.response is None:
-            return None
-        value = error.response.headers.get("retry-after")
         if value is None:
             return None
         try:
@@ -122,17 +117,21 @@ class CoolingManager:
                 f"updated. \n{e}"
             ) from e
 
-    def add_cooldown(self, api_code: str, error: RateLimitError) -> None:
+    def add_cooldown(
+        self, api_code: str, retry_after: str | None = None
+    ) -> None:
         """Put a key in cooldown after a rate-limit error.
 
-        Uses the `retry-after` header when present; otherwise doubles
+        Uses the `retry-after` value when it is valid; otherwise doubles
         `Constants.DEFAULT_COOLDOWN_S` for each consecutive failure, up
         to `Constants.MAX_COOLDOWN_S`. Missing or corrupt entries start
         from zero failures.
 
         Args:
             api_code (str): Environment variable name of the API key.
-            error (RateLimitError): The 429 error returned by the provider.
+            retry_after (str | None, optional): Raw value of the
+                `retry-after` header of the 429 response. Defaults to
+                None.
 
         Raises:
             LLMError: If the file has an invalid structure or cannot be
@@ -157,9 +156,9 @@ class CoolingManager:
                 entry.get("failures", 0) if isinstance(entry, dict) else 0
             )
 
-            cooldown_sec = self.retry_after_seconds(error)
+            cooldown_sec = self._retry_after_seconds(retry_after)
 
-            seconds_to_add = (
+            seconds_to_add = float(
                 cooldown_sec
                 if cooldown_sec is not None
                 else min(
@@ -168,8 +167,9 @@ class CoolingManager:
                 )
             )
 
-            cooldown_to = (datetime.now(timezone.utc)
-                           + timedelta(seconds=seconds_to_add))
+            cooldown_to = datetime.now(timezone.utc) + timedelta(
+                seconds=seconds_to_add
+            )
 
             cooldowning[api_code] = {
                 "until": cooldown_to.isoformat(),

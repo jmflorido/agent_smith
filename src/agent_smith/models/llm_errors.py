@@ -32,3 +32,25 @@ class LLMError(Exception):
         self.latency_ms = latency_ms
         self.retries = retries
         super().__init__(message)
+
+
+class RateLimitError(LLMError):
+    """Raised when no endpoint is left and some keys are cooling down.
+
+    It is transient: the keys become usable again after their cooldown.
+    """
+
+
+class QuotaExceededError(LLMError):
+    """Raised when no endpoint is left and some keys ran out of quota.
+
+    Waiting does not fix it: the account needs more credits or quota.
+    """
+
+
+class ProviderError(LLMError):
+    """Raised when the call fails for any other provider reason.
+
+    Covers server errors, timeouts, connection problems, rejected or
+    empty responses, discarded endpoints and the retry or time limits.
+    """
