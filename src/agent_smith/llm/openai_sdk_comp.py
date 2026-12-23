@@ -443,20 +443,19 @@ class LLM(LLMProvider):
                 )
                 llm_error_msg = "No endpoints available to execute the query."
 
-                if cooling:
-                    error_type = RateLimitError
-                elif quota:
-                    error_type = QuotaExceededError
-                else:
-                    error_type = ProviderError
+                error_type = (
+                    RateLimitError if cooling
+                    else QuotaExceededError if quota
+                    else ProviderError
+                    )
                 break
 
             if retries > max_proc_retries:
-                llm_error_msg = f"Max process retries reached ({retries})."
+                llm_error_msg = f"Round retries reached ({retries})!!"
                 break
 
             if (time.perf_counter() - start_time) > max_proc_time:
-                llm_error_msg = f"Process timeout ({max_proc_time}s)!!"
+                llm_error_msg = f"Generate round timeout ({max_proc_time}s)!!"
                 break
 
             endpoint: ProviderEndpoint = self._endpoints[
@@ -531,7 +530,7 @@ class LLM(LLMProvider):
                 # reasonning tokens already included in completion tokens
                 # according to the OpenAI
 
-            # ==== There is output but not response.usage (estimated) ====
+            # ==== There is output but not response.usage (estimation) ====
             # 1 token is approximately 4 characters.
             elif llm_out_msg:
                 msg = response.choices[0].message
