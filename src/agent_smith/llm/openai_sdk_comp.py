@@ -567,7 +567,7 @@ class LLM(LLMProvider):
                 )
                 retries += 1
                 new_max_tokens = int(
-                    res_max_tokens * 1.3
+                    res_max_tokens * Constants.TOKENS_INCREASE
                 )  # Adding 30% max_tokens
                 res_max_tokens = min(new_max_tokens, Constants.MAX_TOKENS_LOOP)
                 continue

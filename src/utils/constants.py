@@ -85,3 +85,4 @@ class Constants(metaclass=_ImmutableConstantsMeta):
     DEFAULT_COOLDOWN_S: Final[float] = 60.0
     MAX_COOLDOWN_S: Final[float] = 24 * 3600.0
     MAX_BACKOFF_S: Final[float] = 12
+    TOKENS_INCREASE: Final[float] = 1.3
