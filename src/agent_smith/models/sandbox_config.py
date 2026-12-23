@@ -1,6 +1,6 @@
 from typing import List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SandboxConfig(BaseModel):
@@ -9,6 +9,7 @@ class SandboxConfig(BaseModel):
     Everything else is blocked by default.
     """
 
+    model_config = ConfigDict(extra="forbid")
     authorized_imports: List[str] = Field(
         default_factory=lambda: [
             "math",
@@ -36,5 +37,5 @@ class SandboxConfig(BaseModel):
     allowed_directories: List[str] = Field(
         default_factory=lambda: ["/testbed", "/tmp/agent"]
     )
-    max_execution_time_seconds: int = 30
-    max_memory_mb: int = 512
+    max_execution_time_seconds: int = Field(default=30, gt=0)
+    max_memory_mb: int = Field(default=512, gt=0)

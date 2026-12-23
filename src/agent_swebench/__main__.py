@@ -1,6 +1,6 @@
 import sys
 
-from src.utils.colors import Colors
+from utils.colors import Colors
 
 
 def main() -> None:
@@ -8,7 +8,10 @@ def main() -> None:
     try:
         print("Agent Smith SWE-bench entry point")
     except KeyboardInterrupt:
-        print(f"\n{Colors.MAGENTA.value}Agent Smith exiting...{Colors.RESET.value}")
+        print(
+            f"\n{Colors.MAGENTA.value}Agent Smith exiting..."
+            f"{Colors.RESET.value}"
+        )
         sys.exit(0)
     except SystemExit as e:
         sys.exit(e.code)

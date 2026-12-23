@@ -97,7 +97,9 @@ lint: clean flake8 mypy
 lint-strict: clean
 	@echo "$(YELLOW)Checking with flake8 and mypy --strict...$(DEF_COLOR)"
 	@flake8_status=0; mypy_status=0; \
+	echo "\n- Running flake8..."; \
 	uv run flake8 src/ || flake8_status=1; \
+	echo "\n- Running mypy..."; \
 	uv run mypy src/ --strict --follow-imports=silent || mypy_status=1; \
 	if [ $$flake8_status -eq 1 ]; then echo "$(RED)flake8 failed$(DEF_COLOR)"; fi; \
 	if [ $$mypy_status -eq 1 ]; then echo "$(RED)mypy failed$(DEF_COLOR)"; fi; \
@@ -109,8 +111,8 @@ typecheck:
 
 # Format the project code.
 format:
-	uv run isort src tests
-	uv run black src tests
+	uv run isort $(SRC) tests
+	uv run black $(SRC) tests
 
 # Remove all Python caches and build artefacts.
 clean:
