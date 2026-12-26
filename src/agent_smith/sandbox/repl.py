@@ -4,10 +4,8 @@ import sys
 from typing import Any, Callable, Dict, Optional, TextIO
 
 from agent_smith.models.sandbox_config import SandboxConfig
-from agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
 from agent_smith.sandbox.worker import ExecutionResult, SandboxWorker
-
-EXIT_COMMANDS = frozenset({"exit", "exit()", "quit", "quit()"})
+from utils.constants import Constants
 
 
 def _prepare_repl_code(source: str) -> str:
@@ -17,7 +15,9 @@ def _prepare_repl_code(source: str) -> str:
     are returned unchanged so the sandbox worker handles them directly.
     """
     try:
-        tree = ast.parse(source, filename="<sandbox>", mode="exec")
+        tree = ast.parse(
+            source, filename=Constants.SANDBOX_FILENAME, mode="exec"
+        )
     except SyntaxError:
         return source
 
@@ -44,9 +44,9 @@ class SandboxREPL:
         self,
         config: Optional[SandboxConfig] = None,
         tools: Optional[Dict[str, Callable[..., Any]]] = None,
-        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
-        prompt: str = "sandbox>>> ",
-        continuation_prompt: str = "... ",
+        max_output_chars: int = Constants.DEFAULT_MAX_OUTPUT_CHARS,
+        prompt: str = Constants.REPL_PROMPT,
+        continuation_prompt: str = Constants.REPL_CONTINUATION_PROMPT,
         input_stream: Optional[TextIO] = None,
         output_stream: Optional[TextIO] = None,
         error_stream: Optional[TextIO] = None,
@@ -106,7 +106,7 @@ class SandboxREPL:
             if not lines:
                 if not stripped:
                     return ""
-                if stripped in EXIT_COMMANDS:
+                if stripped in Constants.REPL_EXIT_COMMANDS:
                     return None
 
             lines.append(line)
@@ -117,7 +117,9 @@ class SandboxREPL:
                 return source
 
             try:
-                compiled = codeop.compile_command(source, "<sandbox>", "exec")
+                compiled = codeop.compile_command(
+                    source, Constants.SANDBOX_FILENAME, "exec"
+                )
             except (SyntaxError, OverflowError, ValueError):
                 # Let the sandbox worker report the exact syntax error
                 return source

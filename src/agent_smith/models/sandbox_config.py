@@ -2,6 +2,8 @@ from typing import List
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from utils.constants import Constants
+
 
 class SandboxConfig(BaseModel):
     """Sandbox configuration for student solutions.
@@ -11,31 +13,12 @@ class SandboxConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     authorized_imports: List[str] = Field(
-        default_factory=lambda: [
-            "math",
-            "math.*",
-            "collections",
-            "collections.*",
-            "itertools",
-            "re",
-            "json",
-            "typing",
-            "typing.*",
-            "functools",
-            "operator",
-            "heapq",
-            "bisect",
-            "copy",
-            "string",
-            "random",
-            "datetime",
-            "datetime.*",
-            "array",
-            "cmath",
-        ]
+        default_factory=lambda: list(Constants.DEFAULT_AUTHORIZED_IMPORTS)
     )
     allowed_directories: List[str] = Field(
-        default_factory=lambda: ["/testbed", "/tmp/agent"]
+        default_factory=lambda: list(Constants.DEFAULT_ALLOWED_DIRECTORIES)
     )
-    max_execution_time_seconds: int = Field(default=30, gt=0)
-    max_memory_mb: int = Field(default=512, gt=0)
+    max_execution_time_seconds: int = Field(
+        default=Constants.DEFAULT_MAX_EXECUTION_TIME_SECONDS, gt=0
+    )
+    max_memory_mb: int = Field(default=Constants.DEFAULT_MAX_MEMORY_MB, gt=0)

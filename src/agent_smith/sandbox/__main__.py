@@ -7,8 +7,8 @@ from agent_smith.sandbox.config_loader import (
     SandboxConfigError,
     load_sandbox_config,
 )
-from agent_smith.sandbox.feedback import DEFAULT_MAX_OUTPUT_CHARS
 from agent_smith.sandbox.repl import SandboxREPL
+from utils.constants import Constants
 from utils.logger import setup_logging
 
 logger = logging.getLogger(__name__)
@@ -46,10 +46,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-output-chars",
         dest="max_output_chars",
         type=int,
-        default=DEFAULT_MAX_OUTPUT_CHARS,
+        default=Constants.DEFAULT_MAX_OUTPUT_CHARS,
         help=(
             "Maximum characters before truncating sandbox output "
-            f"(default: {DEFAULT_MAX_OUTPUT_CHARS})"
+            f"(default: {Constants.DEFAULT_MAX_OUTPUT_CHARS})"
         ),
     )
     return parser

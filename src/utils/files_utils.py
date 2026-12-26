@@ -74,10 +74,12 @@ class FilesUtils:
 
         try:
             must_be_json = is_json is True or (
-                is_json is None and bool(alt_name) and ext != ".json"
+                is_json is None
+                and bool(alt_name)
+                and ext != Constants.JSON_EXT
             )
 
-            if must_be_json and ext != ".json":
+            if must_be_json and ext != Constants.JSON_EXT:
                 self._handle_error(
                     f"The {file_name} file does not have the correct "
                     f"extension (JSON): '{path}'",
@@ -100,7 +102,7 @@ class FilesUtils:
                 )
                 return None
 
-            if ext == ".json" or is_json is True:
+            if ext == Constants.JSON_EXT or is_json is True:
                 with open(file_path, "r", encoding="utf-8") as f:
                     return json.load(f)
 
@@ -197,7 +199,7 @@ class FilesUtils:
         self,
         results: Any,
         output_path: str | Path,
-        indent: int = 2,
+        indent: int = Constants.DEFAULT_JSON_INDENT,
         atomic: bool = False,
         raise_on_error: bool = False,
     ) -> None:
@@ -219,7 +221,7 @@ class FilesUtils:
                 return
 
             ext = output.suffix.lower()
-            if isinstance(results, str) and ext != ".json":
+            if isinstance(results, str) and ext != Constants.JSON_EXT:
                 content = results
             else:
                 if isinstance(results, BaseModel):

@@ -15,7 +15,6 @@ from agent_smith.sandbox.builtins_guard import (
     validate_builtins_and_attributes_ast,
 )
 from agent_smith.sandbox.feedback import (
-    DEFAULT_MAX_OUTPUT_CHARS,
     format_empty_execution_feedback,
     format_timeout_feedback,
     truncate_output,
@@ -28,9 +27,7 @@ from agent_smith.sandbox.memory_guard import (
     validate_memory_ast,
 )
 from agent_smith.sandbox.network_guard import NetworkAuditGuard
-
-# Reserved built-in sandbox construct name (§V.2.2). Never provided by MCP.
-FINAL_ANSWER_NAME = "final_answer"
+from utils.constants import Constants
 
 
 @dataclass(frozen=True)
@@ -218,20 +215,20 @@ def _worker_loop(
         """Signal task completion to the agent loop with the final answer."""
         raise _FinalAnswerSignal(answer)
 
-    _final_answer.__name__ = FINAL_ANSWER_NAME
-    _final_answer.__qualname__ = FINAL_ANSWER_NAME
+    _final_answer.__name__ = Constants.FINAL_ANSWER_NAME
+    _final_answer.__qualname__ = Constants.FINAL_ANSWER_NAME
 
     namespace: Dict[str, Any] = {}
 
     def _init_namespace(current_tools: list[str]) -> None:
         namespace.clear()
-        namespace["__name__"] = "__sandbox__"
+        namespace["__name__"] = Constants.SANDBOX_NAMESPACE_NAME
         namespace["__builtins__"] = _build_safe_builtins()
         for name in current_tools:
-            if name == FINAL_ANSWER_NAME:
+            if name == Constants.FINAL_ANSWER_NAME:
                 continue
             namespace[name] = _make_tool_proxy(conn, name)
-        namespace[FINAL_ANSWER_NAME] = _final_answer
+        namespace[Constants.FINAL_ANSWER_NAME] = _final_answer
 
     _init_namespace(tool_names)
 
@@ -258,11 +255,11 @@ def _worker_loop(
                 new_tools = [
                     name
                     for name in msg.get("tool_names", [])
-                    if name != FINAL_ANSWER_NAME
+                    if name != Constants.FINAL_ANSWER_NAME
                 ]
                 for name in tool_names:
                     if (
-                        name != FINAL_ANSWER_NAME
+                        name != Constants.FINAL_ANSWER_NAME
                         and name not in new_tools
                         and name in namespace
                     ):
@@ -270,7 +267,7 @@ def _worker_loop(
                 tool_names = new_tools
                 for name in tool_names:
                     namespace[name] = _make_tool_proxy(conn, name)
-                namespace[FINAL_ANSWER_NAME] = _final_answer
+                namespace[Constants.FINAL_ANSWER_NAME] = _final_answer
                 conn.send({"type": "register_tools_ack"})
                 continue
 
@@ -281,7 +278,7 @@ def _worker_loop(
 
                 # Ensure built-in sandbox constructs cannot stay overwritten
                 namespace["__builtins__"] = _build_safe_builtins()
-                namespace[FINAL_ANSWER_NAME] = _final_answer
+                namespace[Constants.FINAL_ANSWER_NAME] = _final_answer
 
                 try:
                     with (
@@ -293,7 +290,9 @@ def _worker_loop(
                         )
                         validate_builtins_and_attributes_ast(tree)
                         validate_memory_ast(tree, config.max_memory_mb)
-                        compiled = compile(tree, "<sandbox>", "exec")
+                        compiled = compile(
+                            tree, Constants.SANDBOX_FILENAME, "exec"
+                        )
                         with (
                             fs_guard.enforce(),
                             net_guard.enforce(),
@@ -403,18 +402,24 @@ class SandboxWorker:
         self,
         config: Optional[SandboxConfig] = None,
         tools: Optional[Dict[str, Callable[..., Any]]] = None,
-        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+        max_output_chars: int = Constants.DEFAULT_MAX_OUTPUT_CHARS,
     ) -> None:
         if max_output_chars <= 0:
             raise ValueError("max_output_chars must be a positive integer.")
         self.config: SandboxConfig = config or SandboxConfig()
         self.max_output_chars: int = max_output_chars
         self._tools: Dict[str, Callable[..., Any]] = (
-            {k: v for k, v in tools.items() if k != FINAL_ANSWER_NAME}
+            {
+                k: v
+                for k, v in tools.items()
+                if k != Constants.FINAL_ANSWER_NAME
+            }
             if tools
             else {}
         )
-        self._ctx = multiprocessing.get_context("spawn")
+        self._ctx = multiprocessing.get_context(
+            Constants.WORKER_MP_START_METHOD
+        )
         self._parent_conn: Optional[Connection] = None
         self._process: Optional[BaseProcess] = None
         self._final_answer_called: bool = False
@@ -478,13 +483,19 @@ class SandboxWorker:
 
         if self._process is not None:
             if self._process.is_alive():
-                self._process.join(timeout=1.0)
+                self._process.join(
+                    timeout=Constants.WORKER_JOIN_TIMEOUT_SECONDS
+                )
             if self._process.is_alive():
                 self._process.terminate()
-                self._process.join(timeout=1.0)
+                self._process.join(
+                    timeout=Constants.WORKER_JOIN_TIMEOUT_SECONDS
+                )
             if self._process.is_alive():
                 self._process.kill()
-                self._process.join(timeout=1.0)
+                self._process.join(
+                    timeout=Constants.WORKER_JOIN_TIMEOUT_SECONDS
+                )
             self._process = None
 
     def restart(self) -> None:
@@ -511,7 +522,7 @@ class SandboxWorker:
         overridden or removed by MCP tool registration.
         """
         self._tools = {
-            k: v for k, v in tools.items() if k != FINAL_ANSWER_NAME
+            k: v for k, v in tools.items() if k != Constants.FINAL_ANSWER_NAME
         }
         if self.is_alive and self._parent_conn is not None:
             self._parent_conn.send(
@@ -717,7 +728,7 @@ class SandboxWorker:
         """Kill the runaway child worker, relaunch it, and return feedback."""
         if self._process is not None and self._process.is_alive():
             self._process.kill()
-            self._process.join(timeout=1.0)
+            self._process.join(timeout=Constants.WORKER_JOIN_TIMEOUT_SECONDS)
         self.restart()
 
         notice = format_timeout_feedback(

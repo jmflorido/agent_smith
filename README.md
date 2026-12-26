@@ -1,7 +1,7 @@
 # agent_smith
 42 Urduliz Agent _Smith project
 
-
+[Understanding Python’s Multiprocessing Module](https://medium.com/@AlexanderObregon/understanding-pythons-multiprocessing-module-744dba8d4be4)
 [Inside the Codex sandbox](https://openai.com/index/inside-the-codex-sandbox/)
 
 [Build a Python MCP Client to Test Servers From Your Terminal](https://realpython.com/python-mcp-client/)

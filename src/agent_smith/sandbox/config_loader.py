@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Union
 
 from agent_smith.models.sandbox_config import SandboxConfig
+from utils.constants import Constants
 from utils.files_utils import FilesUtils, FileUtilsError
 
 
@@ -27,7 +28,7 @@ def load_sandbox_config(
             config_path,
             SandboxConfig,
             alt_name="sandbox config",
-            fallback_dir="configs",
+            fallback_dir=Constants.SANDBOX_CONFIG_FALLBACK_DIR,
             raise_on_error=True,
         )
     except FileUtilsError as exc:

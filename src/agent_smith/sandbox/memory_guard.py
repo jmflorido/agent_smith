@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from types import FrameType
 from typing import Any, Callable, Iterator, Optional
 
+from utils.constants import Constants
+
 try:
     import resource as _resource
 except ImportError:  # pragma: no cover
@@ -25,7 +27,7 @@ def apply_process_memory_rlimit(max_memory_mb: int) -> bool:
     if _resource is None or max_memory_mb <= 0:
         return False
 
-    limit_bytes = int(max_memory_mb) * 1024 * 1024
+    limit_bytes = int(max_memory_mb) * Constants.BYTES_PER_MB
     rlimit_as = getattr(_resource, "RLIMIT_AS", None)
     if rlimit_as is None:
         return False
@@ -72,7 +74,7 @@ def format_memory_limit_error(
 
 def _eval_static_int_expr(
     node: ast.AST,
-    max_exp: int = 10000,
+    max_exp: int = Constants.STATIC_INT_MAX_EXP,
 ) -> Optional[int]:
     """Safely evaluate constant int expressions like `10**10` or `2 << 30`."""
     if isinstance(node, ast.Constant) and isinstance(node.value, int):
@@ -104,11 +106,14 @@ def _eval_static_int_expr(
         if isinstance(node.op, ast.FloorDiv) and right != 0:
             return left // right
         if isinstance(node.op, ast.Pow):
-            if 0 <= right <= max_exp and abs(left) <= 10**9:
+            if (
+                0 <= right <= max_exp
+                and abs(left) <= Constants.STATIC_INT_MAX_BASE
+            ):
                 return int(left**right)
             return None
         if isinstance(node.op, ast.LShift):
-            if 0 <= right <= 64:
+            if 0 <= right <= Constants.STATIC_INT_MAX_LSHIFT:
                 return left << right
             return None
     return None
@@ -121,7 +126,7 @@ def _estimate_static_seq_unit_bytes(node: ast.AST) -> Optional[int]:
             return max(1, len(node.value))
     if isinstance(node, (ast.List, ast.Tuple)):
         # In 64-bit CPython, each list/tuple slot holds an 8-byte PyObject*
-        return max(1, len(node.elts)) * 8
+        return max(1, len(node.elts)) * Constants.CPYTHON_PTR_SIZE_BYTES
     return None
 
 
@@ -135,7 +140,7 @@ class _MemoryASTValidator(ast.NodeVisitor):
 
     def __init__(self, max_memory_mb: int) -> None:
         self._max_memory_mb = max_memory_mb
-        self._limit_bytes = int(max_memory_mb) * 1024 * 1024
+        self._limit_bytes = int(max_memory_mb) * Constants.BYTES_PER_MB
 
     def visit_BinOp(self, node: ast.BinOp) -> None:
         # Check sequence repetition: `'a' * (10**10)` or `(10**10) * [0]`
@@ -144,9 +149,11 @@ class _MemoryASTValidator(ast.NodeVisitor):
             count_right = _eval_static_int_expr(node.right)
             if unit_left is not None and count_right is not None:
                 if unit_left * count_right > self._limit_bytes:
+                    est_mb = (
+                        unit_left * count_right
+                    ) // Constants.BYTES_PER_MB
                     raise MemoryError(
-                        f"Requested sequence allocation (~"
-                        f"{(unit_left * count_right) // (1024 * 1024)} MB) "
+                        f"Requested sequence allocation (~{est_mb} MB) "
                         f"exceeds sandbox limit of {self._max_memory_mb} MB."
                     )
 
@@ -154,9 +161,11 @@ class _MemoryASTValidator(ast.NodeVisitor):
             count_left = _eval_static_int_expr(node.left)
             if unit_right is not None and count_left is not None:
                 if unit_right * count_left > self._limit_bytes:
+                    est_mb = (
+                        unit_right * count_left
+                    ) // Constants.BYTES_PER_MB
                     raise MemoryError(
-                        f"Requested sequence allocation (~"
-                        f"{(unit_right * count_left) // (1024 * 1024)} MB) "
+                        f"Requested sequence allocation (~{est_mb} MB) "
                         f"exceeds sandbox limit of {self._max_memory_mb} MB."
                     )
 
@@ -177,17 +186,17 @@ class _MemoryASTValidator(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         # Check `bytearray(10**10)` or `bytes(10**10)`
-        if isinstance(node.func, ast.Name) and node.func.id in {
-            "bytes",
-            "bytearray",
-        }:
+        if (
+            isinstance(node.func, ast.Name)
+            and node.func.id in Constants.MEMORY_ALLOC_BUILTINS
+        ):
             if len(node.args) == 1:
                 size = _eval_static_int_expr(node.args[0])
                 if size is not None and size > self._limit_bytes:
                     raise MemoryError(
                         f"Requested {node.func.id} allocation ("
-                        f"{size // (1024 * 1024)} MB) exceeds sandbox "
-                        f"limit of {self._max_memory_mb} MB."
+                        f"{size // Constants.BYTES_PER_MB} MB) exceeds "
+                        f"sandbox limit of {self._max_memory_mb} MB."
                     )
         self.generic_visit(node)
 
@@ -212,7 +221,7 @@ class MemoryLimitGuard:
 
     def __init__(self, max_memory_mb: int) -> None:
         self.max_memory_mb = max_memory_mb
-        self.limit_bytes = int(max_memory_mb) * 1024 * 1024
+        self.limit_bytes = int(max_memory_mb) * Constants.BYTES_PER_MB
         self.rlimit_applied: bool = False
 
     def install(self) -> None:
@@ -228,8 +237,8 @@ class MemoryLimitGuard:
         current, _ = tracemalloc.get_traced_memory()
         if current > self.limit_bytes:
             raise MemoryError(
-                f"Allocated memory ({current // (1024 * 1024)} MB) exceeded "
-                f"sandbox limit of {self.max_memory_mb} MB."
+                f"Allocated memory ({current // Constants.BYTES_PER_MB} MB) "
+                f"exceeded sandbox limit of {self.max_memory_mb} MB."
             )
 
     @contextmanager
@@ -249,13 +258,16 @@ class MemoryLimitGuard:
             if event == "line":
                 step_counter += 1
                 # Check every 16 lines to keep trace overhead negligible
-                if (step_counter & 15) == 0:
+                if (
+                    step_counter & Constants.MEMORY_TRACE_CHECK_INTERVAL_MASK
+                ) == 0:
                     current, _ = tracemalloc.get_traced_memory()
                     if current > self.limit_bytes:
                         raise MemoryError(
                             f"Allocated memory "
-                            f"({current // (1024 * 1024)} MB) exceeded "
-                            f"sandbox limit of {self.max_memory_mb} MB."
+                            f"({current // Constants.BYTES_PER_MB} MB) "
+                            f"exceeded sandbox limit of "
+                            f"{self.max_memory_mb} MB."
                         )
             return _trace_fn
 

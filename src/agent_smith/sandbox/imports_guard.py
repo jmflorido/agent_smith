@@ -4,53 +4,10 @@ from fnmatch import fnmatchcase
 from types import ModuleType
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 
+from utils.constants import Constants
+
 _REAL_IMPORT = builtins.__import__
 _REAL_GETATTR = builtins.getattr
-
-# Modules that must never be imported even if a wildcard pattern were
-# misconfigured, because they allow sandbox escape or arbitrary dynamic import.
-_ALWAYS_FORBIDDEN_MODULES = frozenset(
-    {
-        "builtins",
-        "__builtin__",
-        "importlib",
-        "_imp",
-        "imp",
-        "sys",
-        "os",
-        "posix",
-        "nt",
-        "subprocess",
-        "ctypes",
-        "_ctypes",
-        "socket",
-        "_socket",
-        "shutil",
-        "pty",
-        "fcntl",
-        "resource",
-        "signal",
-        "gc",
-        "inspect",
-    }
-)
-
-# Attributes that cannot be retrieved dynamically via `getattr(obj, name)`
-# to prevent bypassing `__import__` or accessing module loaders/builtins.
-_FORBIDDEN_DUNDER_ATTRS = frozenset(
-    {
-        "__import__",
-        "__builtins__",
-        "__globals__",
-        "__code__",
-        "__closure__",
-        "__loader__",
-        "__spec__",
-        "__subclasses__",
-        "__bases__",
-        "__mro__",
-    }
-)
 
 
 class SandboxImportError(ImportError):
@@ -77,7 +34,7 @@ def is_module_authorized(
         return False
 
     top_level = cleaned.split(".", 1)[0]
-    if top_level in {"importlib", "_imp", "imp", "builtins", "__builtin__"}:
+    if top_level in Constants.LOADER_BLOCKED_MODULES:
         return False
 
     for raw_pattern in authorized_patterns:
@@ -142,13 +99,16 @@ class _ImportASTValidator(ast.NodeVisitor):
             if alias.name == "*":
                 continue
             candidate_sub = f"{node.module}.{alias.name}"
-            if candidate_sub.split(".", 1)[0] in _ALWAYS_FORBIDDEN_MODULES:
+            if (
+                candidate_sub.split(".", 1)[0]
+                in Constants.ALWAYS_FORBIDDEN_MODULES
+            ):
                 _raise_unauthorized_import(candidate_sub, self._patterns)
 
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        if node.attr in {"__import__", "__loader__", "__spec__"}:
+        if node.attr in Constants.RESTRICTED_IMPORT_ATTRS:
             raise SandboxImportError(
                 f"Access to attribute '{node.attr}' is blocked by the sandbox "
                 "import policy."
@@ -176,7 +136,7 @@ class _ImportASTValidator(ast.NodeVisitor):
                 if isinstance(second_arg, ast.Constant) and isinstance(
                     second_arg.value, str
                 ):
-                    if second_arg.value in _FORBIDDEN_DUNDER_ATTRS:
+                    if second_arg.value in Constants.FORBIDDEN_DUNDER_ATTRS:
                         raise SandboxImportError(
                             f"Accessing '{second_arg.value}' via getattr() "
                             "is blocked by the sandbox import policy."
@@ -196,7 +156,7 @@ def validate_imports_ast(
         SandboxImportError: If any `import`, `from ... import`, or attribute
             access violates the configured `authorized_patterns`.
     """
-    tree = ast.parse(code, filename="<sandbox>", mode="exec")
+    tree = ast.parse(code, filename=Constants.SANDBOX_FILENAME, mode="exec")
     validator = _ImportASTValidator(authorized_patterns)
     validator.visit(tree)
     return tree
@@ -272,7 +232,7 @@ def make_safe_getattr(
     extra_forbidden_attrs: Optional[Iterable[str]] = None,
 ) -> Callable[..., Any]:
     """Build a replacement `getattr` blocking `__import__` and internals."""
-    forbidden = set(_FORBIDDEN_DUNDER_ATTRS)
+    forbidden = set(Constants.FORBIDDEN_DUNDER_ATTRS)
     if extra_forbidden_attrs is not None:
         forbidden.update(extra_forbidden_attrs)
 
@@ -284,14 +244,10 @@ def make_safe_getattr(
                 f"Accessing '{name}' via getattr() is blocked by the "
                 "sandbox security policy."
             )
-        if isinstance(obj, ModuleType) and obj.__name__ in {
-            "builtins",
-            "__builtin__",
-            "importlib",
-            "_imp",
-            "sys",
-            "os",
-        }:
+        if (
+            isinstance(obj, ModuleType)
+            and obj.__name__ in Constants.RESTRICTED_GETATTR_MODULES
+        ):
             raise SandboxImportError(
                 f"Inspecting restricted module '{obj.__name__}' via "
                 "getattr() is not allowed."

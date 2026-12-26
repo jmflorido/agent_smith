@@ -1,6 +1,4 @@
 from agent_smith.sandbox.builtins_guard import (
-    FORBIDDEN_ATTRIBUTES,
-    FORBIDDEN_BUILTINS,
     SandboxSecurityError,
     build_restricted_builtins,
     is_path_allowed,
@@ -12,7 +10,6 @@ from agent_smith.sandbox.config_loader import (
     load_sandbox_config,
 )
 from agent_smith.sandbox.feedback import (
-    DEFAULT_MAX_OUTPUT_CHARS,
     format_empty_execution_feedback,
     format_malformed_code_feedback,
     format_no_code_block_feedback,
@@ -36,20 +33,14 @@ from agent_smith.sandbox.memory_guard import (
     validate_memory_ast,
 )
 from agent_smith.sandbox.network_guard import NetworkAuditGuard
-from agent_smith.sandbox.repl import EXIT_COMMANDS, SandboxREPL
+from agent_smith.sandbox.repl import SandboxREPL
 from agent_smith.sandbox.worker import (
-    FINAL_ANSWER_NAME,
     ExecutionResult,
     SandboxWorker,
 )
 
 __all__ = [
-    "DEFAULT_MAX_OUTPUT_CHARS",
-    "EXIT_COMMANDS",
     "ExecutionResult",
-    "FINAL_ANSWER_NAME",
-    "FORBIDDEN_ATTRIBUTES",
-    "FORBIDDEN_BUILTINS",
     "FilesystemAuditGuard",
     "MemoryLimitGuard",
     "NetworkAuditGuard",

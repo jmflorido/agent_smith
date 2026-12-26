@@ -7,71 +7,7 @@ from agent_smith.sandbox.builtins_guard import (
     SandboxSecurityError,
     is_path_allowed,
 )
-
-# Events with a single path argument at `args[0]`
-_SINGLE_PATH_EVENTS = frozenset(
-    {
-        "os.chdir",
-        "os.chmod",
-        "os.chown",
-        "os.lchown",
-        "os.listdir",
-        "os.mkdir",
-        "os.Posix_scandir",
-        "os.remove",
-        "os.rmdir",
-        "os.scandir",
-        "os.stat",
-        "os.truncate",
-        "os.unlink",
-        "os.utime",
-        "os.walk",
-        "os.fwalk",
-        "os.getxattr",
-        "os.listxattr",
-        "os.removexattr",
-        "os.setxattr",
-        "pathlib.Path.glob",
-        "pathlib.Path.rglob",
-        "glob.glob",
-        "glob.glob/2",
-        "shutil.rmtree",
-        "shutil.chown",
-    }
-)
-
-# Events with two path arguments at `args[0]` and `args[1]`
-_DUAL_PATH_EVENTS = frozenset(
-    {
-        "os.link",
-        "os.rename",
-        "os.replace",
-        "os.symlink",
-        "shutil.copyfile",
-        "shutil.copymode",
-        "shutil.copystat",
-        "shutil.copy",
-        "shutil.copy2",
-        "shutil.copytree",
-        "shutil.move",
-    }
-)
-
-# Process spawning / execution events via `os.*` that must always be denied
-_FORBIDDEN_OS_PROCESS_EVENTS = frozenset(
-    {
-        "os.exec",
-        "os.posix_spawn",
-        "os.spawn",
-        "os.system",
-        "os.fork",
-        "os.forkpty",
-        "os.kill",
-        "os.killpg",
-        "os.putenv",
-        "os.unsetenv",
-    }
-)
+from utils.constants import Constants
 
 
 def _normalize_allowed_directories(
@@ -156,7 +92,7 @@ class FilesystemAuditGuard:
         if self._import_depth <= 0:
             return False
         if isinstance(mode, str) and any(
-            ch in mode for ch in ("w", "a", "x", "+")
+            ch in mode for ch in Constants.WRITE_OPEN_MODES
         ):
             return False
         if isinstance(flags, int):
@@ -182,25 +118,23 @@ class FilesystemAuditGuard:
             _ensure_path_authorized(path, self._allowed_dirs, event)
             return
 
-        if event in _FORBIDDEN_OS_PROCESS_EVENTS:
+        if event in Constants.FORBIDDEN_OS_PROCESS_EVENTS:
             raise SandboxSecurityError(
                 f"Process/system operation '{event}' is forbidden inside "
                 "the sandbox."
             )
 
-        if event in _SINGLE_PATH_EVENTS:
-            if self._import_depth > 0 and event in {
-                "os.stat",
-                "os.listdir",
-                "os.scandir",
-                "os.Posix_scandir",
-            }:
+        if event in Constants.SINGLE_PATH_AUDIT_EVENTS:
+            if (
+                self._import_depth > 0
+                and event in Constants.IMPORT_ALLOWED_FS_EVENTS
+            ):
                 return
             path = args[0] if len(args) > 0 else None
             _ensure_path_authorized(path, self._allowed_dirs, event)
             return
 
-        if event in _DUAL_PATH_EVENTS:
+        if event in Constants.DUAL_PATH_AUDIT_EVENTS:
             src_path = args[0] if len(args) > 0 else None
             dst_path = args[1] if len(args) > 1 else None
             _ensure_path_authorized(src_path, self._allowed_dirs, event)

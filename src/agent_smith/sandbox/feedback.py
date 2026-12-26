@@ -1,11 +1,11 @@
 from typing import Optional, Tuple
 
-DEFAULT_MAX_OUTPUT_CHARS = 10_000
+from utils.constants import Constants
 
 
 def truncate_output(
     text: str,
-    max_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
+    max_chars: int = Constants.DEFAULT_MAX_OUTPUT_CHARS,
 ) -> Tuple[str, bool]:
     """Truncate `text` to `max_chars` characters with an explicit notice.
 

@@ -7,77 +7,11 @@ from agent_smith.sandbox.imports_guard import (
     make_safe_getattr,
     make_safe_import,
 )
+from utils.constants import Constants
 
 _REAL_OPEN = builtins.open
 _REAL_SETATTR = builtins.setattr
 _REAL_DELATTR = builtins.delattr
-
-# Built-in functions removed or blocked from the sandbox namespace (§V.2.3).
-FORBIDDEN_BUILTINS = frozenset(
-    {
-        "eval",
-        "exec",
-        "compile",
-        "globals",
-        "locals",
-        "vars",
-        "breakpoint",
-        "input",
-        "help",
-        "memoryview",
-        "quit",
-        "exit",
-        "copyright",
-        "credits",
-        "license",
-    }
-)
-
-# Dangerous dunder and frame/generator introspection attributes blocked in AST
-# and runtime `getattr` / `setattr` / `delattr` to prevent sandbox escapes
-# such as `().__class__.__base__.__subclasses__()`.
-FORBIDDEN_ATTRIBUTES = frozenset(
-    {
-        "__subclasses__",
-        "__globals__",
-        "__builtins__",
-        "__code__",
-        "__closure__",
-        "__mro__",
-        "__bases__",
-        "__base__",
-        "__class__",
-        "__dict__",
-        "__import__",
-        "__loader__",
-        "__spec__",
-        "__qualname__",
-        "__self__",
-        "__func__",
-        "__wrapped__",
-        "__init_subclass__",
-        "__set_name__",
-        "__delattr__",
-        "__setattr__",
-        "__getattribute__",
-        "gi_frame",
-        "gi_code",
-        "gi_yieldfrom",
-        "cr_frame",
-        "cr_code",
-        "cr_await",
-        "ag_frame",
-        "ag_code",
-        "f_back",
-        "f_globals",
-        "f_locals",
-        "f_builtins",
-        "f_code",
-        "__traceback__",
-        "tb_frame",
-        "tb_next",
-    }
-)
 
 
 class SandboxSecurityError(PermissionError):
@@ -177,7 +111,7 @@ def make_safe_setattr() -> Callable[[Any, str, Any], None]:
     def _safe_setattr(obj: Any, name: str, value: Any) -> None:
         if not isinstance(name, str):
             raise TypeError("setattr(): attribute name must be string")
-        if name in FORBIDDEN_ATTRIBUTES or name.startswith("__"):
+        if name in Constants.FORBIDDEN_ATTRIBUTES or name.startswith("__"):
             raise SandboxSecurityError(
                 f"Modifying attribute '{name}' via setattr() is blocked "
                 "by the sandbox security policy."
@@ -193,7 +127,7 @@ def make_safe_delattr() -> Callable[[Any, str], None]:
     def _safe_delattr(obj: Any, name: str) -> None:
         if not isinstance(name, str):
             raise TypeError("delattr(): attribute name must be string")
-        if name in FORBIDDEN_ATTRIBUTES or name.startswith("__"):
+        if name in Constants.FORBIDDEN_ATTRIBUTES or name.startswith("__"):
             raise SandboxSecurityError(
                 f"Deleting attribute '{name}' via delattr() is blocked "
                 "by the sandbox security policy."
@@ -219,14 +153,14 @@ def build_restricted_builtins(
     """
     safe_builtins: Dict[str, Any] = {}
     for name, val in builtins.__dict__.items():
-        if name in FORBIDDEN_BUILTINS:
+        if name in Constants.FORBIDDEN_BUILTINS:
             continue
         safe_builtins[name] = val
 
     # Provide explicit stubs for forbidden callables so calling them raises
     # a clear SandboxSecurityError explaining that the builtin is disabled,
     # while keeping them absent from raw builtins inspection.
-    for blocked_name in FORBIDDEN_BUILTINS:
+    for blocked_name in Constants.FORBIDDEN_BUILTINS:
         safe_builtins[blocked_name] = _make_blocked_builtin(blocked_name)
 
     safe_builtins["__import__"] = make_safe_import(
@@ -235,7 +169,7 @@ def build_restricted_builtins(
     )
     safe_builtins["open"] = make_restricted_open(allowed_directories)
     safe_builtins["getattr"] = make_safe_getattr(
-        extra_forbidden_attrs=FORBIDDEN_ATTRIBUTES
+        extra_forbidden_attrs=Constants.FORBIDDEN_ATTRIBUTES
     )
     safe_builtins["setattr"] = make_safe_setattr()
     safe_builtins["delattr"] = make_safe_delattr()
@@ -246,7 +180,7 @@ class _BuiltinAndAttributeASTValidator(ast.NodeVisitor):
     """AST visitor rejecting forbidden builtins and dangerous attributes."""
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        if node.attr in FORBIDDEN_ATTRIBUTES:
+        if node.attr in Constants.FORBIDDEN_ATTRIBUTES:
             raise SandboxSecurityError(
                 f"Access to restricted attribute '{node.attr}' is blocked "
                 "by the sandbox security policy."
@@ -264,18 +198,18 @@ class _BuiltinAndAttributeASTValidator(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Name):
             fn_name = node.func.id
-            if fn_name in FORBIDDEN_BUILTINS:
+            if fn_name in Constants.FORBIDDEN_BUILTINS:
                 raise SandboxSecurityError(
                     f"Calling forbidden built-in '{fn_name}()' is blocked "
                     "by the sandbox security policy."
                 )
-            if fn_name in {"getattr", "setattr", "delattr", "hasattr"}:
+            if fn_name in Constants.DYNAMIC_ATTR_BUILTINS:
                 if len(node.args) >= 2:
                     attr_arg = node.args[1]
                     if isinstance(attr_arg, ast.Constant) and isinstance(
                         attr_arg.value, str
                     ):
-                        if attr_arg.value in FORBIDDEN_ATTRIBUTES:
+                        if attr_arg.value in Constants.FORBIDDEN_ATTRIBUTES:
                             raise SandboxSecurityError(
                                 f"Accessing restricted attribute "
                                 f"'{attr_arg.value}' via {fn_name}() is "

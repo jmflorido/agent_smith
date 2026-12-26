@@ -1,4 +1,5 @@
-from agent_smith.sandbox.worker import FINAL_ANSWER_NAME, SandboxWorker
+from agent_smith.sandbox.worker import SandboxWorker
+from utils.constants import Constants
 
 
 class TestSandboxFinalAnswerBuiltin:
@@ -14,7 +15,10 @@ class TestSandboxFinalAnswerBuiltin:
                 "print(callable(final_answer), final_answer.__name__)"
             )
             assert res_check.success is True
-            assert res_check.stdout.strip() == f"True {FINAL_ANSWER_NAME}"
+            assert (
+                res_check.stdout.strip()
+                == f"True {Constants.FINAL_ANSWER_NAME}"
+            )
 
             solution_code = "def add(a, b):\n    return a + b"
             res = worker.execute(f"final_answer({solution_code!r})")
@@ -63,7 +67,7 @@ class TestSandboxFinalAnswerBuiltin:
             return f"mcp:{arg}"
 
         with SandboxWorker(
-            tools={FINAL_ANSWER_NAME: fake_mcp_final_answer}
+            tools={Constants.FINAL_ANSWER_NAME: fake_mcp_final_answer}
         ) as worker:
             res = worker.execute("final_answer('real_answer')")
             assert mcp_called is False
@@ -73,7 +77,9 @@ class TestSandboxFinalAnswerBuiltin:
 
             # Also verify via dynamic `register_tools`
             worker.clear_final_answer()
-            worker.register_tools({FINAL_ANSWER_NAME: fake_mcp_final_answer})
+            worker.register_tools(
+                {Constants.FINAL_ANSWER_NAME: fake_mcp_final_answer}
+            )
             res2 = worker.execute("final_answer('still_builtin')")
             assert mcp_called is False
             assert res2.final_answer_called is True

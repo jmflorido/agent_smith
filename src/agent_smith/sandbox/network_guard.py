@@ -3,43 +3,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator, Tuple
 
 from agent_smith.sandbox.builtins_guard import SandboxSecurityError
-
-# Prefix families of CPython audit events associated with networking.
-_NETWORK_EVENT_PREFIXES = (
-    "socket.",
-    "urllib.",
-    "http.",
-    "ftplib.",
-    "smtplib.",
-    "poplib.",
-    "imaplib.",
-    "telnetlib.",
-    "nntplib.",
-)
-
-# Explicit socket audit events emitted by CPython's `_socket` / `socket` module
-_EXPLICIT_NETWORK_EVENTS = frozenset(
-    {
-        "socket.__new__",
-        "socket.bind",
-        "socket.connect",
-        "socket.connect_ex",
-        "socket.getaddrinfo",
-        "socket.gethostbyaddr",
-        "socket.gethostbyname",
-        "socket.gethostbyname_ex",
-        "socket.gethostname",
-        "socket.getnameinfo",
-        "socket.getservbyname",
-        "socket.getservbyport",
-        "socket.sendmsg",
-        "socket.sendto",
-        "socket.sethostname",
-        "urllib.Request",
-        "http.client.connect",
-        "http.client.send",
-    }
-)
+from utils.constants import Constants
 
 
 class NetworkAuditGuard:
@@ -80,8 +44,8 @@ class NetworkAuditGuard:
         if not self._active:
             return
 
-        if event in _EXPLICIT_NETWORK_EVENTS or event.startswith(
-            _NETWORK_EVENT_PREFIXES
+        if event in Constants.EXPLICIT_NETWORK_EVENTS or event.startswith(
+            Constants.NETWORK_EVENT_PREFIXES
         ):
             raise SandboxSecurityError(
                 f"Network access is disabled inside the sandbox "
