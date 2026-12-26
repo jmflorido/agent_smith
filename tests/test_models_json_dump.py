@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 import pytest
 from pydantic import ValidationError
 
-from src.agent_smith.models import (
+from agent_smith.models import (
     MBPPTaskInput,
     SandboxConfig,
     SolutionOutput,

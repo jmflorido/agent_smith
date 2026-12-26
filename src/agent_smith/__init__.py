@@ -1,1 +1,1 @@
-"""Agent Smith agent package. (`python -m agent_smith`)"""
+"""Agent Smith agent package (`python -m agent_smith`)."""

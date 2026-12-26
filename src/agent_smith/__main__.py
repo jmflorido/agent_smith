@@ -1,22 +1,23 @@
+import logging
 import sys
 
-from src.utils.colors import Colors
+from utils.logger import setup_logging
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
     """Entry point for Agent Smith evaluation (`python -m agent_smith`)."""
+    setup_logging()
     try:
-        print("Agent Smith entry point")
+        logger.info("Agent Smith entry point")
     except KeyboardInterrupt:
-        print(f"\n{Colors.MAGENTA.value}Agent Smith exiting...{Colors.RESET.value}")
+        logger.warning("Agent Smith exiting...")
         sys.exit(0)
     except SystemExit as e:
         sys.exit(e.code)
     except Exception as e:
-        print(
-            f"\n{Colors.MAGENTA.value}Error: {e}{Colors.RESET.value}",
-            file=sys.stderr,
-        )
+        logger.error("Error: %s", e)
         sys.exit(1)
 
 

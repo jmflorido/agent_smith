@@ -3,7 +3,8 @@
 import logging
 import sys
 
-from src.utils.colors import Colors
+from utils.colors import Colors
+from utils.constants import Constants
 
 
 class _color_formatter(logging.Formatter):
@@ -46,7 +47,7 @@ def setup_logging(show_log: bool = False) -> None:
     handler = logging.StreamHandler(sys.stderr)
     handler.setLevel(logging.DEBUG)
     formatter = _color_formatter(
-        "%(asctime)s [%(levelname)s] %(name)s: %(message)s", datefmt="%H:%M:%S"
+        Constants.LOG_FORMAT, datefmt=Constants.LOG_DATE_FORMAT
     )
     handler.setFormatter(formatter)
     logger.addHandler(handler)
